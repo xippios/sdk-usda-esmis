@@ -753,6 +753,42 @@ def test_none_or_both_of_the_two_keys_is_refused_before_any_request(
     assert respx_mock.calls.call_count == 0
 
 
+BY_POSITION_A_NUMBER: dict[str, tuple[Callable[[], object], str, str, int]] = {
+    "get_publication": (
+        lambda: UNTYPED.get_publication(1659),
+        "publication_identifier",
+        "publication_id",
+        1659,
+    ),
+    "list_releases": (
+        lambda: UNTYPED.list_releases(1659, page=0),
+        "publication_identifier",
+        "publication_id",
+        1659,
+    ),
+    "get_agency": (lambda: UNTYPED.get_agency(3), "agency_acronym", "agency_id", 3),
+}
+"""A number passed by position, where the identifier or the acronym stands, as in 0.4.0: each
+call, the argument it fills, the keyword the number goes by and the number."""
+
+
+@pytest.mark.parametrize("task", BY_POSITION_A_NUMBER)
+def test_a_number_by_position_is_refused_before_any_request(
+    respx_mock: respx.MockRouter, task: str
+) -> None:
+    """A number goes by its keyword alone (https://github.com/xippios/sdk-usda-esmis/issues/88),
+    so the first argument is the text that 0.4.0 took there, never read as the number."""
+    call, text, number, value = BY_POSITION_A_NUMBER[task]
+    with pytest.raises(InvalidRequestError) as caught:
+        call()
+    assert type(caught.value) is InvalidRequestError, "no code was checked"
+    assert str(caught.value) == (
+        f"{text} ({value!r}) is not a text. {NOTHING_SENT} A number goes by its name, {number}."
+    )
+    assert caught.value.source == SOURCE
+    assert respx_mock.calls.call_count == 0
+
+
 def test_get_publication_refuses_an_identifier_that_two_publications_share(
     replay_fixture: ReplayFixture,
 ) -> None:
