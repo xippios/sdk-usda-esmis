@@ -33,13 +33,13 @@ What every task follows:
   ``esmis_api_publication_findAll``, and checks its ``agency_acronym`` against
   ``reference/agency.json``, and its ``status``, ``frequency`` and ``resource_type`` against the
   values that those columns of the table hold (``params.publication_column``), both read with
-  core's ``PackagedList``, without a request. ``list_publication_details`` reads the same
-  publications live, page by page, with all fifteen fields of ``Publication``.
-  Its ``meta`` is ``PackagedList.meta``'s (sdk-core ADR-0041, decision 1): ``retrieved_at`` the
-  table's ``fetched``, ``endpoint`` the operationId it came from, ``vintage``,
-  ``published_at`` and ``total`` empty. An acronym the agency table lacks is refused
-  with core's ``UnknownCode``, an ``InvalidRequestError``, naming the closest, and a value that
-  a column never holds with the values it holds.
+  core's ``PackagedList``, without a request. ``list_publications``'s ``meta`` is
+  ``PackagedList.meta``'s (sdk-core ADR-0041, decision 1): ``retrieved_at`` the table's
+  ``fetched``, ``endpoint`` the operationId it came from, ``vintage``, ``published_at`` and
+  ``total`` empty. An acronym the agency table lacks is refused with core's ``UnknownCode``, an
+  ``InvalidRequestError``, naming the closest, and a value that a column never holds with the
+  values it holds. ``list_publication_details`` reads the same publications live, page by
+  page, with all fifteen fields of ``Publication``, its ``meta`` that of a paged list task.
 - Absence, as recorded per lookup: an unknown number, a release's, a publication's or an
   agency's, answers HTTP 404, raised by ``_client.classify`` as ``NotFoundError``, from
   ``list_releases`` too, since ESMIS refuses the publication; an unknown publication
@@ -159,9 +159,10 @@ leaves its names out."""
 #   /release/findAll is about 0.46 KB (335 to 575 bytes on its pages 0 and 1), so 64 KB
 #   cuts after some 140 rows, before the 200-row cap: its note names since, until and page.
 # - list_publication_details, called with agency_acronym and without page, answers an agency's
-#   publications whole, up to 24 pages of 25, NASS's 371 among them; a publication is about
-#   0.56 KB on publication_find_all's page 0 (14,079 bytes for 25), so the 200-row cap cuts
-#   NASS's list first, and a page of 25 fits: its note names page, the one way past the cut.
+#   publications whole, up to 24 pages of 25; the packaged table counts 371 for NASS. A
+#   publication is about 0.56 KB on publication_find_all's page 0 (14,079 bytes for 25), so
+#   64 KB cuts 371 such rows at 108, before the 200-row cap, and a page of 25 fits: its note
+#   names page, the one way past the cut.
 # The four walking tools keep no paged cap: a continuation would walk upstream again once
 # the cache's 300 s have passed. Every other tool keeps the default and its note:
 # list_agencies answers 9 rows, and get_agency, get_publication and get_release one record.
@@ -688,8 +689,8 @@ async def list_publication_details_async(
     ``esmis_api_publication_findByAgency`` for ``agency_acronym``. ``page`` given returns that
     page; omitted, the pages are walked from page 0, at most 24 requests, 96 attempts with the
     client's retries, and a list of more than 24 pages is refused after its first request,
-    naming ``page``: so are every publication (101 pages) and AMS (81), while NASS (15) and
-    ERS (5) answer whole. ``list_publications`` answers eight of the fields from the packaged
+    naming ``page``, as every publication (101 pages) is, while an agency's list of up to 600
+    answers whole. ``list_publications`` answers eight of the fields from the packaged
     table without a request. Agencies stand in ``agency_acronym`` on the whole list and in
     ``publication_agency_export_1`` on an agency's, as upstream prints them. ``meta.total`` is
     upstream's count. An ``agency_acronym`` the packaged agency table lacks raises

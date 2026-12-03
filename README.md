@@ -67,8 +67,9 @@ number in place of the identifier or the acronym, `since`, `until` and `page` of
 lists, `page` of `search_publications`, `agency_acronym` and `page` of
 `list_publication_details`, `search`, `agency_acronym`, `status`, `frequency` and
 `resource_type` of `list_publications`, and `dest`, `format` and `name` of
-`download_release_file`, whose `dest` is required. A number goes in as a record's `id` came out, as its text, or as an
-integer. `search_publications("wasde")` finds a publication's identifiers and its `id`, and
+`download_release_file`, whose `dest` is required. A number goes in as a record's `id` came
+out, as its text, or as an integer. `search_publications("wasde")` finds a publication's
+identifiers and its `id`, and
 `list_releases("wasde", since=date(2026, 1, 1))` its releases since a date, in ESMIS's
 order, to the first page whose newest release is dated before it.
 `list_recent_releases(since=date(2026, 10, 20))` lists what USDA released across every
@@ -129,8 +130,12 @@ waob.data[1].title  # "Weekly Weather and Crop Bulletin"
 list_publication_details(page=0).meta.total  # 2522: every publication, on 101 pages
 ```
 
-A walk of more than 24 pages, every publication's or AMS's, is refused after its first
-request, naming `page`, while NASS's 15 pages and ERS's 5 answer whole.
+A walk of more than 24 pages is refused after its first request, naming `page`, as every
+publication's 101 are, while an agency's list of up to 600 publications answers whole. The
+packaged table counts 2,008 publications for AMS, 371 for NASS and 121 for ERS, but ESMIS's
+own count of an agency is recorded for WAOB alone, and 2,007 of the 2,008 rows that list AMS
+list it beside one of its programs, such as `AMS-LPS`, which ESMIS's count of AMS may or may
+not take in.
 
 ## MCP
 

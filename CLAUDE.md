@@ -179,10 +179,14 @@ where it changes them.
   `InvalidRequestError`, naming the count, the bound and `page`: after its first request
   where upstream's count shows it, as for `list_releases("wasde")` without `since`,
   `list_recent_releases` without `since`, or with `until` alone, and
-  `list_publication_details` of every publication or of AMS, and after its 24th where
-  a walk from `since` reaches no page that ends it within them. Each walk drops a release
-  or a publication that two pages list, and refuses a page whose `pager.items_per_page`
-  is not 25 (https://github.com/xippios/sdk-usda-esmis/issues/27), and
+  `list_publication_details` of every publication, and after its 24th where a walk from
+  `since` reaches no page that ends it within them. Of an agency's publications, ESMIS's
+  count is recorded for WAOB alone (`publication_find_by_agency/waob_page0.json`): the
+  packaged table counts 2,008 for AMS, more than a walk reads, 2,007 of them listing AMS
+  beside one of its programs, and 371 for NASS and 121 for ERS, and what
+  `esmis_api_publication_findByAgency` counts for a parent acronym no recording shows. Each
+  walk drops a release or a publication that two pages list, and refuses a page whose
+  `pager.items_per_page` is not 25 (https://github.com/xippios/sdk-usda-esmis/issues/27), and
   `list_recent_releases` names in `meta.notes` the rule that ended its walk.
   `list_recent_releases` walks only from a `since` on or after
   `tasks.CATALOG_ORDER_SINCE`: an older `since` without `page` is refused with
@@ -225,9 +229,10 @@ where it changes them.
   its column never holds by core's `check` on `params.publication_column(column)`, the
   column's values declared once on first use, with `UnknownCode` naming every value the
   column holds (https://github.com/xippios/sdk-usda-esmis/issues/41); `list_agencies` and
-  `list_publication_details` stay live. Every answer that holds a release or a publication names its agencies by
-  `params.AGENCIES` in `meta.names`, through the models' `NamedBy` (sdk-core ADR-0067),
-  and `list_publications` names the acronym asked for too, also where no row matches. As
+  `list_publication_details` stay live. Every answer that holds a release or a publication
+  names its agencies by `params.AGENCIES` in `meta.names`, through the models' `NamedBy`
+  (sdk-core ADR-0067), and `list_publications` names the acronym asked for too, also where
+  no row matches. As
   https://github.com/xippios/sdk-usda-esmis/pull/6 decided, its MCP tool keeps the default
   cap, 200 rows or 64 KB, and is never served the whole table at once; the cap is paged
   (sdk-core ADR-0061, decision 9), since a second run answers from the package and costs
