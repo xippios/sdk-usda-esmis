@@ -690,6 +690,69 @@ async def test_release_find_by_pub_id(replay_fixture: ReplayFixture) -> None:
     assert sent_urls(route) == [f"{API}/release/findByPubId/1659?page=0"]
 
 
+async def test_a_number_answers_one_publication_s_releases_alone(
+    replay_fixture: ReplayFixture,
+) -> None:
+    """Publications 1443 and 2064 share ``AMS_1045``, whose release list answers both in one;
+    by its number each answers its own (``docs/upstream/OBSERVED.md``, "An identifier that two
+    publications share answers both"). A release is listed once for each agency acronym, in no
+    fixed order, and the pager counts those rows.
+    """
+    routes = [
+        replay_fixture("release_find_by_pub_id", f"{number}_page0") for number in (1443, 2064)
+    ]
+    alone, other = [
+        (await api.release_find_by_pub_id(number, page=0)).payload for number in (1443, 2064)
+    ]
+    shared = parse(
+        ReleaseResults,
+        recorded_body("release_find_by_identifier", "AMS_1045_2026_11_27_page0"),
+        source=SOURCE,
+        endpoint="esmis_api_release_findByIdentifier",
+    )
+    assert {tuple(release.identifier) for release in alone.results} == {("AMS_1045",)}
+    assert {tuple(release.identifier) for release in other.results} == {("MD_DA530", "AMS_1045")}
+    totals = [page.pager.total_results for page in (alone, other, shared) if page.pager]
+    assert totals == [2, 704, 706], "the two lists make up the shared one"
+
+    def rows(releases: list[Release]) -> set[tuple[str, str]]:
+        return {(release.id, release.agency_acronym) for release in releases}
+
+    assert rows(alone.results) == {("794730", "AMS"), ("794730", "AMS-DA")}
+    assert rows(shared.results[:2]) == rows(alone.results)
+    assert rows(shared.results[2:]) < rows(other.results)
+    assert [sent_urls(route) for route in routes] == [
+        [f"{API}/release/findByPubId/{number}?page=0"] for number in (1443, 2064)
+    ]
+
+
+async def test_publication_654_answers_by_its_number(replay_fixture: ReplayFixture) -> None:
+    """Its one identifier carries a ``/``, so no lookup by identifier reaches it; its number
+    opens it and its three releases."""
+    publication = replay_fixture("publication_find_by_id", "654")
+    releases = replay_fixture("release_find_by_pub_id", "654_page0")
+    (found,) = (await api.publication_find_by_id(654)).payload.results
+    assert found.id == "654"
+    assert len(found.identifier) == 1
+    assert "/" in found.identifier[0]
+    page = (await api.release_find_by_pub_id(654, page=0)).payload
+    assert page.pager == Pager(current_page=0, items_per_page=25, total_pages=1, total_results=3)
+    assert [release.identifier for release in page.results] == [found.identifier] * 3
+    assert [release.release_datetime.year for release in page.results] == [2004, 2003, 2002]
+    assert sent_urls(publication) == [f"{API}/publication/findById/654"]
+    assert sent_urls(releases) == [f"{API}/release/findByPubId/654?page=0"]
+
+
+async def test_release_find_by_identifier_with_a_slash(replay_fixture: ReplayFixture) -> None:
+    """ESMIS's web server refuses the encoded slash here as on the publication lookup."""
+    route = replay_fixture("release_find_by_identifier", "with_slash")
+    with pytest.raises(InvalidRequestError, match="does not accept an encoded slash"):
+        await api.release_find_by_identifier(SLASHED, page=0)
+    sent = recorded_url("release_find_by_identifier", "with_slash")
+    assert sent.endswith("%2FFDS?page=0")
+    assert sent_urls(route) == [sent]
+
+
 def test_release_datetime_must_carry_a_zone() -> None:
     record = WASDE_RELEASE.model_dump(mode="json") | {"release_datetime": "2026-10-09T12:00:00"}
     with pytest.raises(pydantic.ValidationError):

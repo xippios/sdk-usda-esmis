@@ -97,7 +97,8 @@ def classify(response: httpx.Response) -> XippiosError | None:
       HTML page (``text/html``, titled ``404 Not Found``), is ``InvalidRequestError``,
       upstream's refusal of the request as given (conventions §5): ESMIS's web server
       answers it before the catalog sees it
-      (``tests/fixtures/publication_find_by_identifier/with_slash.json``). A raw slash
+      (``with_slash.json`` under ``tests/fixtures/publication_find_by_identifier/`` and
+      ``tests/fixtures/release_find_by_identifier/``, one page for both). A raw slash
       is no route either, and Drupal's HTML "Page not found" for it falls under the next
       rule; the wrappers never send one. So an identifier carrying ``/`` (``"Market and
       Trade Economics Division/FDS"``) cannot be looked up (``docs/upstream/OBSERVED.md``,

@@ -135,7 +135,7 @@ leaves its names out."""
 #   page 0), so 64 KB can cut a broad keyword's list after some 36; a page of 25 fits at
 #   those sizes (about 45 KB): its note names page, the one parameter beside query.
 # - list_recent_releases, called with since, answers every release of every publication
-#   from since on, lately a page of 25 every two weeks or so; a release on
+#   from since on, lately a page of 25 every two or three weeks; a release on
 #   /release/findAll is about 0.46 KB (335 to 575 bytes on its pages 0 and 1), so 64 KB
 #   cuts after some 140 rows, before the 200-row cap: its note names since, until and page.
 # The three walking tools keep no paged cap: a continuation would walk upstream again once
@@ -181,11 +181,14 @@ ALL_RELEASES = "esmis_api_release_findAll"
 ORDER_TOLERANCE = timedelta(days=14)
 """How far release dates may stray from the order ``list_recent_releases``'s walk follows.
 
-``esmis_api_release_findAll`` lists the highest id first, with release dates only mostly
-in that order, and 14 days is the largest gap between the two on its recorded pages
-(``docs/upstream/OBSERVED.md``, "``/release/findAll`` lists the highest id first"). The
-walk stops after a page whose newest release is dated more than this before ``since``
-(``_newest_before``)."""
+The walk stops after a page whose newest release is dated more than this before ``since``
+(``_newest_before``), so it misses a release from ``since`` on only where a later page of
+``esmis_api_release_findAll`` lists one dated more than this after the newest of an earlier
+page. The 24 pages read on one day, as many as one walk reads, held none dated even a day after
+it, which says nothing of another day, so the 14 days stay as a margin: the most that one
+release on those pages is dated before another listed below it, those catalogued long after
+their date aside (``docs/upstream/OBSERVED.md``, "``/release/findAll`` lists the highest id
+first")."""
 
 CATALOG_ORDER_SINCE = date(2025, 9, 12)
 """The oldest ``since`` that ``list_recent_releases`` walks from: ESMIS's migration.
@@ -194,12 +197,14 @@ CATALOG_ORDER_SINCE = date(2025, 9, 12)
 catalogued since ESMIS's migration, whose first WASDE release, 791996, is dated 2025-09-12;
 below it the ids do not follow the dates (``docs/upstream/OBSERVED.md``,
 "``/release/findAll`` lists the highest id first"). Every release catalogued in the import
-is taken to be dated on or before the bound, as WASDE's are. A walk from an older ``since``
-would reach the imported ids, where a page of older-dated releases can sit above a newer
-one and end the walk early without a sign; so such a ``since`` is refused, and
-``list_releases`` (one publication's list, whose walk ends by that list's own order) or
-``page`` serves the older dates (decided in
-https://github.com/xippios/sdk-usda-esmis/pull/11)."""
+is taken to be dated on or before the bound, as WASDE's are. The 24 pages read on one day ended
+above the bound, the last listing later releases alone ("The catalog's count and the span of a
+page"), and each release added moves them further from it, so a walk from a ``since`` near the
+bound is refused after its 24th request. A walk from an older ``since`` would head for the
+imported ids, where a page of older-dated releases can sit above a newer one and end the walk
+early without a sign; so such a ``since`` is refused before any request, and ``list_releases``
+(one publication's list, whose walk ends by that list's own order) or ``page`` serves the older
+dates (decided in https://github.com/xippios/sdk-usda-esmis/pull/11)."""
 
 NOTHING_SENT = "Nothing was sent."
 """The sentence after the first of each refusal before a request (conventions §5)."""
@@ -649,7 +654,7 @@ async def list_recent_releases_async(
     order observed, not documented. ``page`` given returns that page. ``since`` without
     ``page`` walks from page 0 to the first page whose newest release is dated more than 14
     days before ``since``, and ``meta.notes`` names the rule that ended the walk: at most 24
-    requests, 96 attempts with the client's retries, about eleven months back, an estimate.
+    requests, 96 attempts with the client's retries, about a year back.
     A walk that needs more, and one without ``since``, is refused, naming ``page``; one
     from a ``since`` before 2025-09-12, ESMIS's migration, before any request, and
     ``list_releases`` serves one publication's older releases. ``since`` and ``until``

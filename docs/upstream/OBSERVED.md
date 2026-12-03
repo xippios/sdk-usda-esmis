@@ -121,15 +121,28 @@ wrapper; samples `publication_find_by_id/1659.json` (`HIT`),
 ### An identifier carrying `/` cannot be looked up
 
 An identifier carrying `/` (`Market and Trade Economics Division/FDS`) cannot be looked
-up: the web server answers `%2F` in a path with its own HTML 404, and a raw slash is no
-route. Of the 71 publications of the walk with such an identifier, 70 have another
-without it (`FDS` beside `Market and Trade Economics Division/FDS`), and publication 654
-has none: its one identifier is `Market Trade Economic Division/SSS-yearbook`.
+up: the web server answers `%2F` in a path with its own HTML 404, the same page on the
+publication lookup and on the release lookup, and a raw slash is no route. A space is no
+obstacle: `Market and Trade Economics Division`, which publication 627 lists beside `PEO`,
+answers that publication on the one lookup and its twelve releases on the other. Of the 71
+publications of the walk with an identifier that holds `/`, 70 have another without it
+(`FDS` beside `Market and Trade Economics Division/FDS`), and publication 654 has none: its
+one identifier is `Market Trade Economic Division/SSS-yearbook`. By its number 654 answers
+as any other: the publication (`Sugar and Sweeteners Yearbook: Report`, `Inactive`), and its
+three releases, 339342 of 2004-08-31, 339343 of 2003-07-21 and 339344 of 2002-06-28, a PDF
+each.
 
 Probe: 2026-10-27, `esmis_api_publication_findByIdentifier` for
 `Market and Trade Economics Division/FDS`, quoted whole; sample
 `publication_find_by_identifier/with_slash.json`, and the packaged table's 71 rows with
-an identifier that holds `/`, publication 654's among them.
+an identifier that holds `/`, publication 654's among them. On 2026-12-03, one request each
+and without a key: `esmis_api_release_findByIdentifier`, page 0, for the same identifier,
+quoted whole; both lookups for `Market and Trade Economics Division`; and, for 654,
+`esmis_api_publication_findById` and `esmis_api_release_findByPubId`, page 0; samples
+`release_find_by_identifier/with_slash.json`,
+`publication_find_by_identifier/with_space.json`,
+`release_find_by_identifier/with_space.json`, `publication_find_by_id/654.json` and
+`release_find_by_pub_id/654_page0.json`.
 
 ### An identifier that two publications share answers both
 
@@ -145,13 +158,22 @@ alike but for `agency_acronym`, and the pager counts rows: the page's 25 rows he
 releases twice, 794730 to 420687, and the last, 420688, once, in its last row. The packaged
 table lists 94 identifiers that two publications share.
 
+By its number each publication answers its own releases alone. `/release/findByPubId` counted
+2 for 1443, the two rows of 794730, and 704 on 29 pages for 2064, whose page 0 held releases
+of both identifiers alone: together the 706 of the shared list. Which of a release's two rows
+comes first is not fixed: each answer by number held them the other way round than the shared
+list.
+
 Probe: 2026-11-26, `esmis_api_publication_findByIdentifier` and
 `esmis_api_release_findByIdentifier`, page 0, for `AMS_1045`, one request each and
 without a key, which kept no answer; on 2026-11-27 the same two requests once more, which
 answered as on the day before; samples
 `publication_find_by_identifier/AMS_1045_2026_11_27.json` and
 `release_find_by_identifier/AMS_1045_2026_11_27_page0.json`, and the packaged table's rows
-of publications 1443 and 2064, which list the identifier.
+of publications 1443 and 2064, which list the identifier. On 2026-12-03,
+`esmis_api_release_findByPubId`, page 0, for 1443 and 2064, one request each and without a
+key; samples `release_find_by_pub_id/1443_page0.json` and
+`release_find_by_pub_id/2064_page0.json`.
 
 ## Paging and order
 
@@ -177,28 +199,80 @@ February, August, July and June 2025, and 95511 of 2022-08-12 and 95621 of 2013-
 sit above 95482 of 2025-01-10, so `list_recent_releases` refuses a walk from a `since`
 before 2025-09-12.
 
+The 24 pages that one walk reads, all of 2026-12-03, ran page by page as follows, by the
+printed dates of their releases:
+
+| Page | Newest | Oldest | Page | Newest | Oldest |
+| --- | --- | --- | --- | --- | --- |
+| 0 | 2026-12-02 | 2026-11-19 | 12 | 2026-04-22 | 2026-04-01 |
+| 1 | 2026-11-18 | 2026-10-28 | 13 | 2026-04-01 | 2026-03-13 |
+| 2 | 2026-10-27 | 2026-10-09 | 14 | 2026-03-13 | 2026-02-27 |
+| 3 | 2026-10-09 | 2026-09-24 | 15 | 2026-02-27 | 2024-05-16 |
+| 4 | 2026-09-23 | 2026-09-01 | 16 | 2026-02-11 | 2026-01-27 |
+| 5 | 2026-09-01 | 2026-08-19 | 17 | 2026-01-27 | 2025-01-22 |
+| 6 | 2026-08-18 | 2026-07-29 | 18 | 2026-01-07 | 2025-12-19 |
+| 7 | 2026-07-28 | 2026-07-08 | 19 | 2025-12-19 | 2025-12-01 |
+| 8 | 2026-07-07 | 2026-06-16 | 20 | 2025-11-28 | 2025-11-10 |
+| 9 | 2026-06-22 | 2026-05-29 | 21 | 2025-09-30 | 2025-09-30 |
+| 10 | 2026-05-28 | 2026-05-06 | 22 | 2025-09-30 | 2025-09-30 |
+| 11 | 2026-05-06 | 2026-04-22 | 23 | 2025-09-30 | 2025-09-30 |
+
+No page held a release dated after the newest of a page before it. The measure of the order,
+by how many days a release of a later page is dated after the newest release of an earlier
+one, is 0 days, which pages 21 to 23 reach, all of one day; of every other two pages, the
+later one's newest is dated at least 14 days before the earlier one's. So a walk that ended
+at the first page whose newest release is dated before `since` would have missed none of
+these releases, and the tolerance of 14 days is a margin. The walk shows one day's list and
+24 pages of it, nothing of a deeper page or of a later day, on which a release catalogued
+more than the tolerance ahead of its date could still be missed.
+
+Within the pages the order is looser. Three releases stood far above their date: the `test`
+releases 795777 and 795773 of 2024-05-16 on page 15, among releases of February 2026, and
+795730, a `weather_weekly` of 2025-01-22, on page 17, between one of 2026-01-13 and one of
+2026-01-12: about 21 months and almost a year after their dates. They are those pages' oldest
+dates, and a walk that ended by a page's oldest release would go no further than page 15. No
+other release is dated more than the 14 days of 796123 against 796122 before one listed below
+it.
+The ids rose now and then, on ten of the 24 pages and each time between releases of one day
+(796065 after 796063, both of 2026-09-18). A release stood once for each agency acronym of
+its publication, as on a publication's list ("An identifier that two publications share
+answers both"): 795611 for `AMS` and for `AMS-LPS`, and pages 21 to 23 held 75 rows of 38
+releases.
+
 Probe: 2026-10-27 and 2026-10-28, `esmis_api_release_findAll`, pages 0 and 1; samples
 `release_find_all/page0.json` and `release_find_all/page1.json`. Below the migration,
 `esmis_api_release_findByIdentifier` for `wasde`, pages 0 and 1, on 2026-10-27, and
 `esmis_api_release_findById` for 95621 on 2026-10-28; samples
 `release_find_by_identifier/wasde_page0.json`,
-`release_find_by_identifier/wasde_page1.json` and `release_find_by_id/95621.json`.
+`release_find_by_identifier/wasde_page1.json` and `release_find_by_id/95621.json`. On
+2026-12-03 between 09:30 and 09:32 UTC, `esmis_api_release_findAll`, pages 0 to 23 in one
+walk, one request each and without a key; samples `release_find_all/2026_12_03_page0.json` to
+`release_find_all/2026_12_03_page7.json`, `release_find_all/2026_12_03_page22.json` and
+`release_find_all/2026_12_03_page23.json`, two of the three pages that reach the measure;
+pages 8 to 21 not recorded.
 
 ### The catalog's count and the span of a page
 
-Page 0 of `/release/findAll` counted 1,542,025 releases on 61,681 pages on 2026-10-27, and
-page 1 counted 1,542,028 on 61,682 a day later. A page of 25 spanned about two weeks of
-release dates: page 0 runs 2026-10-26 back to 2026-09-28, and page 1 2026-10-09 back to
-2026-09-24. Toward ESMIS's migration the ids lie denser: WASDE's new ids run 791996
-(2025-09-12) to 795643 (2025-11-14), 3,647 ids in two months, against 456 from there to
-796099 (2026-10-09) in the eleven months after. At the recent span, the 24 pages of one
-walk of `list_recent_releases` reach about eleven months back, an estimate, and fewer
-toward the migration.
+Page 0 of `/release/findAll` counted 1,542,025 releases on 61,681 pages on 2026-10-27,
+page 1 counted 1,542,028 on 61,682 a day later, and each of the first 24 pages 1,542,077 on
+61,684 on 2026-12-03.
+
+A page of 25 spanned two to three weeks of release dates down to November 2025: pages 0 to 20
+of 2026-12-03 ran from 2026-12-02 back to 2025-11-10, 18 days a page, the three releases
+catalogued long after their date aside. Pages 21 to 23 held releases of one day, 2025-09-30,
+all of `AMS`. So the 24 pages of one walk of `list_recent_releases` reached every `since`
+from 2025-10-15 on, thirteen months and a half back, which its description rounds down to
+about a year, and ended before ESMIS's migration: a walk from a `since` of 2025-09-12 to
+2025-10-14 would have needed a 25th page, which the bound refuses. Toward the migration the
+ids lie denser: WASDE's new ids run 791996 (2025-09-12) to 795643 (2025-11-14), 3,647 ids in
+two months, against 456 from there to 796099 (2026-10-09) in the eleven months after.
 
 Probe: 2026-10-27 and 2026-10-28, `esmis_api_release_findAll`, pages 0 and 1, and
 `esmis_api_release_findByIdentifier` for `wasde`, page 0; samples
 `release_find_all/page0.json`, `release_find_all/page1.json` and
-`release_find_by_identifier/wasde_page0.json`.
+`release_find_by_identifier/wasde_page0.json`. On 2026-12-03, `esmis_api_release_findAll`,
+pages 0 to 23, the walk of the note before this one; samples
+`release_find_all/2026_12_03_page0.json` and `release_find_all/2026_12_03_page23.json`.
 
 ### `/release/findAll` lists test releases
 
@@ -207,11 +281,16 @@ title is `Test DDO`, under the agency `NASS`: page 0 of 2026-10-27 held three, 7
 (2026-10-21), 796105 (2026-10-14) and 796098 (2026-09-28), each with three files named
 `test26` (`.pdf`, `.zip` and `.txt`), and page 1 of 2026-10-28 held 796098 again, the
 catalog three releases longer. The packaged table of 2026-10-27 lists no publication with
-the identifier `test`. `list_recent_releases` returns them as ESMIS lists them.
+the identifier `test`. `list_recent_releases` returns them as ESMIS lists them. The first 24
+pages of 2026-12-03 held eleven: the three above, five more of November 2026 on pages 0 and 1
+(796165, 796162, 796161, 796159 and 796137), and 795777, 795773 and 795769 on pages 15 and
+16, of which 795777 and 795773 list no file.
 
 Probe: 2026-10-27 and 2026-10-28, `esmis_api_release_findAll`, pages 0 and 1; samples
 `release_find_all/page0.json` and `release_find_all/page1.json`, and the packaged table's
-2522 rows.
+2522 rows. On 2026-12-03, `esmis_api_release_findAll`, pages 0 to 23; samples
+`release_find_all/2026_12_03_page0.json` to `release_find_all/2026_12_03_page3.json`, which
+hold eight of the eleven.
 
 ### A publication's releases come newest first page by page
 
@@ -297,14 +376,19 @@ Every file of a recorded release is an absolute URL on `https://esmis.nal.usda.g
 Recent releases use `/sites/default/release-files/{release id}/{name}.{ext}`
 (`/sites/default/release-files/796099/wasde1026.txt`), older ones the hashed
 three-segment path the document's example shows
-(`/sites/default/release-files/8336h188j/2514qk05k/j0991c960/prog3925.pdf`).
+(`/sites/default/release-files/8336h188j/2514qk05k/j0991c960/prog3925.pdf`). An id says
+nothing of it: 795641, catalogued after the migration and dated 2025-09-30, has the hashed
+path, as every release on pages 21 to 23 of `/release/findAll` on 2026-12-03, where those of
+pages 0 to 20 have the other.
 
 Probe: 2026-10-27 and 2026-10-28, `esmis_api_release_findById` for 796099 and 95621;
 samples `release_find_by_id/796099.json` and `release_find_by_id/95621.json`, and the
 files of the 97 releases recorded under `tests/fixtures/` on those days. On 2026-11-27,
 the files of the 200 releases on WASDE's pages 0 to 7, which take the same two shapes;
 samples `release_find_by_identifier/wasde_2026_11_27_page0.json` to
-`release_find_by_identifier/wasde_2026_11_27_page7.json`.
+`release_find_by_identifier/wasde_2026_11_27_page7.json`. On 2026-12-03, the 1,496 files of
+the 563 releases on pages 0 to 23 of `esmis_api_release_findAll`; samples
+`release_find_all/2026_12_03_page0.json` and `release_find_all/2026_12_03_page23.json`.
 
 ### A release lists one to seven files
 
@@ -323,6 +407,10 @@ hold three older releases with other files too: 95715 a
 `wasde-01-23-2014.asc`, and 95866 a `readme.txt` with `95501.zip`. No answer states a
 file's size.
 
+Two test releases list no file, 795777 and 795773 (`Test DDO`), of the 563 releases on the
+first 24 pages of `/release/findAll` on 2026-12-03; 448 of the others list three, 100 one and
+13 four.
+
 Probe: 2026-10-27 and 2026-10-28, `esmis_api_release_findAll`, pages 0 and 1,
 `esmis_api_release_findByIdentifier` for `wasde`, pages 0 and 1, and
 `esmis_api_release_findById` for 95621; samples `release_find_all/page0.json`,
@@ -331,7 +419,9 @@ Probe: 2026-10-27 and 2026-10-28, `esmis_api_release_findAll`, pages 0 and 1,
 2026-11-27, `esmis_api_release_findByIdentifier` for `wasde`, pages 0 to 7; samples
 `release_find_by_identifier/wasde_2026_11_27_page3.json` (95866),
 `release_find_by_identifier/wasde_2026_11_27_page4.json` (95715) and
-`release_find_by_identifier/wasde_2026_11_27_page7.json` (95622 and 95616).
+`release_find_by_identifier/wasde_2026_11_27_page7.json` (95622 and 95616). On 2026-12-03,
+`esmis_api_release_findAll`, pages 0 to 23, of which page 15, with the two of no file, is not
+recorded.
 
 ## The release calendar
 

@@ -22,8 +22,12 @@ out of place among them, and the two answers recorded that day for ``AMS_1045``,
 identifier that two publications share
 (``publication_find_by_identifier/AMS_1045_2026_11_27.json`` and
 ``release_find_by_identifier/AMS_1045_2026_11_27_page0.json``), are what ``get_publication``
-refuses and what ``list_releases`` answers for it. The download is checked by path, size and
-content type, never by what the file says (sdk-core ADR-0020).
+refuses and what ``list_releases`` answers for it. Pages 0 to 7, 22 and 23 of every release,
+recorded on 2026-12-03 in one walk (``release_find_all/2026_12_03_page0.json`` and on), hold
+the order by which the walk of ``list_recent_releases`` ends, and the answers recorded that
+day for an identifier with a ``/`` and for one with a space (``with_slash.json`` and
+``with_space.json``) are the refusal and the two lookups. The download is checked by path,
+size and content type, never by what the file says (sdk-core ADR-0020).
 """
 
 import importlib
@@ -34,7 +38,7 @@ from collections import Counter
 from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime, timedelta
 from importlib import resources
-from itertools import pairwise
+from itertools import combinations, pairwise
 from pathlib import Path
 from typing import Any
 
@@ -148,8 +152,31 @@ def recent_of(case: str) -> list[Release]:
     return recorded(ReleaseResults, "release_find_all", case).results
 
 
+CATALOG = [f"2026_12_03_page{page}" for page in (*range(8), 22, 23)]
+"""Ten of the 24 pages of every release (``release_find_all``) that one walk reads: the first
+eight, and the last two, which hold the largest of ``dated_after_an_earlier_page`` over the 24
+(``docs/upstream/OBSERVED.md``, "``/release/findAll`` lists the highest id first")."""
+SPACED = "Market and Trade Economics Division"
+"""An identifier with a space and no ``/``, beside ``PEO`` of publication 627."""
+SLASHED = f"{SPACED}/FDS"
+"""An identifier carrying ``/``, beside ``FDS`` of the same publication."""
+
+
 def printed_date(release: Release) -> date:
     return release.release_datetime.date()
+
+
+def dated_after_an_earlier_page(pages: Sequence[Sequence[Release]]) -> timedelta:
+    """By how much a release on a later page is dated after the newest of an earlier page.
+
+    The largest over every pair of pages, and nothing where no later page holds a later date.
+    The walk of ``list_recent_releases`` ends at a page whose newest release is dated more
+    than ``tasks.ORDER_TOLERANCE`` before ``since``, so it reaches every release from any
+    ``since`` on exactly where this is at most that tolerance.
+    """
+    newest = [max(printed_date(release) for release in page) for page in pages]
+    gaps = [later - earlier for earlier, later in combinations(newest, 2)]
+    return max([timedelta(0), *gaps])
 
 
 def call_form(task: Callable[..., object]) -> str:
@@ -595,11 +622,36 @@ def test_get_publication_unknown_is_not_found(replay_fixture: ReplayFixture) -> 
 def test_get_publication_with_a_slash_is_refused(replay_fixture: ReplayFixture) -> None:
     replay_fixture("publication_find_by_identifier", "with_slash")
     with pytest.raises(InvalidRequestError, match="encoded slash") as caught:
-        tasks.get_publication("Market and Trade Economics Division/FDS")
+        tasks.get_publication(SLASHED)
     message = str(caught.value)
     assert message.endswith("every publication but 654 has one without '/'.")
     named = re.findall(r"\b(?:list|get|search|download)_[a-z_]+", message)
     assert named == ["list_publications"], "a lookup that a task has, and no other"
+
+
+def test_list_releases_with_a_slash_is_refused(replay_fixture: ReplayFixture) -> None:
+    """The release lookup meets the web server's refusal as the publication lookup does."""
+    route = replay_fixture("release_find_by_identifier", "with_slash")
+    with pytest.raises(InvalidRequestError, match="encoded slash") as caught:
+        tasks.list_releases(SLASHED, page=0)
+    assert "/api/v1/release/findByIdentifier/" in str(caught.value)
+    assert caught.value.source == SOURCE
+    assert len(sent_urls(route)) == 1
+
+
+def test_an_identifier_with_a_space_is_looked_up_as_any_other(
+    replay_fixture: ReplayFixture,
+) -> None:
+    quoted = "Market%20and%20Trade%20Economics%20Division"
+    publication = replay_fixture("publication_find_by_identifier", "with_space")
+    releases = replay_fixture("release_find_by_identifier", "with_space")
+    found = tasks.get_publication(SPACED)
+    assert (found.data.id, found.data.identifier) == ("627", ["PEO", SPACED])
+    listed = tasks.list_releases(SPACED, page=0)
+    assert listed.data == releases_of("with_space")
+    assert (len(listed.data), listed.meta.total, listed.meta.notes) == (12, 12, [])
+    assert sent_urls(publication) == [f"{API}/publication/findByIdentifier/{quoted}"]
+    assert sent_urls(releases) == [f"{API}/release/findByIdentifier/{quoted}?page=0"]
 
 
 def test_the_texts_on_a_slash_say_that_publication_654_has_no_other() -> None:
@@ -980,8 +1032,9 @@ def test_the_stop_rule_of_list_releases_reads_a_page_s_newest_release(
 
 
 def test_the_tolerance_covers_the_order_recorded() -> None:
-    """On findAll's two recorded pages, no release is dated more than 14 days before one
-    catalogued earlier; the order beyond them is read from WASDE's recordings (next test).
+    """On the first two pages of findAll recorded, no release is dated more than 14 days before
+    one catalogued earlier, the gap the tolerance is taken from; what the walk relies on is the
+    order of the pages (next test).
     """
     dated = {
         int(release.id): printed_date(release)
@@ -999,6 +1052,102 @@ def test_the_tolerance_covers_the_order_recorded() -> None:
     assert largest == timedelta(days=14) == tasks.ORDER_TOLERANCE, "796123 against 796122"
     assert {later for later, gap in gaps.items() if gap > timedelta(0)} == {796123, 796098}
     assert gaps[796098] == timedelta(days=9)
+
+
+def test_no_recorded_page_of_the_catalog_lists_a_release_past_the_tolerance() -> None:
+    """The order the walk of ``list_recent_releases`` from ``since`` relies on, on the pages
+    recorded: no page lists a release dated even a day after the newest of a page before it,
+    where the tolerance allows 14 (``docs/upstream/OBSERVED.md``, "``/release/findAll`` lists
+    the highest id first"; https://github.com/xippios/sdk-usda-esmis/issues/29)."""
+    pages = [recent_of(case) for case in CATALOG]
+    assert dated_after_an_earlier_page(pages) == timedelta(0)
+    assert timedelta(0) < tasks.ORDER_TOLERANCE
+    newest = [max(printed_date(release) for release in page) for page in pages]
+    assert newest[-2:] == [date(2025, 9, 30)] * 2, "the largest over the 24: the same day"
+
+
+def test_a_walk_of_the_recorded_catalog_reaches_every_release_from_since_on(
+    replay_fixture: ReplayFixture,
+) -> None:
+    """Five pages of one walk of ESMIS's, ``since`` the day of the October 2026 WASDE.
+
+    The walk ends at page 4, the first whose newest release (2026-09-23) is dated more than 14
+    days before ``since``, and none of the three pages recorded after it holds a release from
+    ``since`` on. The releases of that day stand on two pages.
+    """
+    routes = [
+        replay_fixture("release_find_all", case, match_params=["page"]) for case in CATALOG[:5]
+    ]
+    since = date(2026, 10, 9)
+    result = tasks.list_recent_releases(since=since)
+    first_eight = [release for case in CATALOG[:8] for release in recent_of(case)]
+    assert result.data == [release for release in first_eight if printed_date(release) >= since]
+    of_the_day = [
+        sum(printed_date(release) == since for release in recent_of(case)) for case in CATALOG[:5]
+    ]
+    assert of_the_day == [0, 0, 3, 1, 0]
+    assert result.meta.notes == [
+        "The walk ended at page 4, the first page whose newest release is dated more than 14 "
+        "days before since (2026-10-09); a release catalogued on a later page is not listed, "
+        "and page reads it."
+    ]
+    assert [sent_urls(route) for route in routes] == [
+        [f"{ALL_RELEASES}?page={page}"] for page in range(5)
+    ]
+
+
+def test_the_last_page_a_walk_reads_is_newer_than_the_migration() -> None:
+    """No walk reaches ``CATALOG_ORDER_SINCE``: page 23, the last one it reads, lists releases
+    dated after it alone, and a walk from that very day does not end there, so core refuses it
+    at its 24th page and no such walk returns a short list."""
+    last = recent_of(CATALOG[-1])
+    assert CATALOG[-1].endswith(f"page{tasks.WALK_PAGES - 1}")
+    assert min(printed_date(release) for release in last) > tasks.CATALOG_ORDER_SINCE
+    ends = tasks._newest_before(tasks.CATALOG_ORDER_SINCE - tasks.ORDER_TOLERANCE)
+    assert ends(last) is False
+
+
+def test_a_page_of_the_catalog_lists_a_release_once_for_each_agency(
+    replay_fixture: ReplayFixture,
+) -> None:
+    """ESMIS lists a release once for each agency acronym of its publication, and ids do not
+    fall from row to row; a page given by number is answered as it is listed
+    (``docs/upstream/OBSERVED.md``, "``/release/findAll`` lists the highest id first")."""
+    case = CATALOG[-1]
+    replay_fixture("release_find_all", case, match_params=["page"])
+    result = tasks.list_recent_releases(page=23)
+    assert result.data == recent_of(case)
+    rows = Counter(release.id for release in result.data)
+    assert Counter(rows.values()) == {2: 12, 1: 1}, "the page's end cuts the last one's rows"
+    assert {release.agency_acronym for release in result.data} == {"AMS", "AMS-LPS"}
+    ids = [int(release.id) for release in result.data]
+    assert ids != sorted(ids, reverse=True)
+
+
+def test_the_description_of_list_recent_releases_says_how_far_back_a_walk_reaches() -> None:
+    """The 24 pages recorded in one walk span more than a year, where the description had
+    estimated eleven months from two pages."""
+    description = " ".join((tasks.list_recent_releases.__doc__ or "").split("Args:")[0].split())
+    assert "96 attempts with the client's retries, about a year back." in description
+    assert "an estimate" not in description
+
+
+@pytest.mark.parametrize(("days", "reached"), [(0, True), (14, True), (15, False)])
+def test_the_walk_reaches_a_release_up_to_the_tolerance_after_an_earlier_page(
+    days: int, reached: bool
+) -> None:
+    """What the measure says of the stop rule, at the tolerance and a day past it.
+
+    Page 1 as recorded is followed by a page whose one release is dated ``days`` after page
+    1's newest. Each page is an input of the test, not an answer from ESMIS.
+    """
+    earlier = recent_of("page1")
+    newest = max(release.release_datetime for release in earlier)
+    late = earlier[-1].model_copy(update={"release_datetime": newest + timedelta(days=days)})
+    assert dated_after_an_earlier_page([earlier, [late]]) == timedelta(days=days)
+    assert (timedelta(days=days) <= tasks.ORDER_TOLERANCE) is reached
+    ends = tasks._newest_before(printed_date(late) - tasks.ORDER_TOLERANCE)
+    assert ends(earlier) is not reached, "a walk from the late release's date ends before it"
 
 
 def test_the_bound_is_the_first_wasde_release_of_the_new_ids() -> None:
@@ -1338,13 +1487,15 @@ def test_a_choice_the_release_cannot_serve_is_refused(
 RECORDED_RELEASES = [
     ("release_find_all", "page0"),
     ("release_find_all", "page1"),
+    *(("release_find_all", case) for case in CATALOG),
     ("release_find_by_id", "796099"),
     ("release_find_by_id", "95621"),
     ("release_find_by_identifier", "wasde_page0"),
     ("release_find_by_identifier", "wasde_page1"),
     *(("release_find_by_identifier", case) for case in NOVEMBER),
     ("release_find_by_identifier", f"{SHARED}_page0"),
-    ("release_find_by_pub_id", "1659_page0"),
+    ("release_find_by_identifier", "with_space"),
+    *(("release_find_by_pub_id", f"{number}_page0") for number in (654, 1443, 1659, 2064)),
 ]
 """Every recorded answer that lists releases with their files."""
 
