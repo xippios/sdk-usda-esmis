@@ -26,7 +26,10 @@ refuses and what ``list_releases`` answers for it. Pages 0 to 7, 22 and 23 of ev
 recorded on 2026-12-03 in one walk (``release_find_all/2026_12_03_page0.json`` and on), hold
 the order by which the walk of ``list_recent_releases`` ends, and the answers recorded that
 day for an identifier with a ``/`` and for one with a space (``with_slash.json`` and
-``with_space.json``) are the refusal and the two lookups. The download is checked by path,
+``with_space.json``) are the refusal and the two lookups. The answers recorded by a
+publication's number, 1659 on 2026-10-27 and 654, 1443 and 2064 on 2026-12-03
+(``publication_find_by_id`` and ``release_find_by_pub_id``), are what ``get_publication`` and
+``list_releases`` answer for a ``publication_id``. The download is checked by path,
 size and content type, never by what the file says (sdk-core ADR-0020).
 """
 
@@ -44,7 +47,9 @@ from typing import Any
 
 import pytest
 import respx
+from fastapi import FastAPI
 from fastapi.routing import APIRoute
+from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
 from xippios.core import (
     Downloaded,
@@ -190,17 +195,22 @@ def call_form(task: Callable[..., object]) -> str:
 
 CALL_FORMS = {
     "list_agencies": "()",
+    "get_agency": "(agency_acronym=None, *, agency_id=None)",
     "list_publications": "(*, search=None, agency_acronym=None)",
     "search_publications": "(query, *, page=None)",
-    "get_publication": "(publication_identifier)",
-    "list_releases": "(publication_identifier, *, since=None, until=None, page=None)",
+    "get_publication": "(publication_identifier=None, *, publication_id=None)",
+    "list_releases": (
+        "(publication_identifier=None, *, publication_id=None, since=None, until=None, page=None)"
+    ),
     "list_recent_releases": "(*, since=None, until=None, page=None)",
     "get_release": "(release_id)",
     "download_release_file": "(release_id, *, dest, format=None, name=None)",
 }
 """Each task's call form: what identifies a record by position, in the order of upstream's
 path, and every filter and every argument of the package's own by name (sdk-core ADR-0061,
-decision 5; https://github.com/xippios/sdk-usda-esr/issues/60, part 1)."""
+decision 5; https://github.com/xippios/sdk-usda-esr/issues/60, part 1). A number that takes
+the place of the identifier or the acronym goes by name
+(https://github.com/xippios/sdk-usda-esmis/issues/88)."""
 
 
 @pytest.mark.parametrize(("name", "form"), CALL_FORMS.items(), ids=CALL_FORMS)
@@ -216,7 +226,9 @@ UNTYPED: Any = tasks
 """The tasks without their types, for the calls that their signatures refuse."""
 
 BY_POSITION: dict[str, Callable[[Path], object]] = {
+    "get_agency": lambda _: UNTYPED.get_agency(None, 3),
     "list_publications": lambda _: UNTYPED.list_publications("wheat"),
+    "get_publication": lambda _: UNTYPED.get_publication(None, 1659),
     "search_publications": lambda _: UNTYPED.search_publications("wasde", 0),
     "list_releases": lambda _: UNTYPED.list_releases("wasde", date(2026, 1, 1)),
     "list_recent_releases": lambda _: UNTYPED.list_recent_releases(date(2026, 10, 20)),
@@ -225,8 +237,8 @@ BY_POSITION: dict[str, Callable[[Path], object]] = {
         796099, format="txt"
     ),
 }
-"""Calls that pass a filter, or an argument of the package's own, by position, and the
-download without its ``dest``."""
+"""Calls that pass a filter, a number or an argument of the package's own by position, and
+the download without its ``dest``."""
 
 
 @pytest.mark.parametrize("call", BY_POSITION.values(), ids=BY_POSITION)
@@ -252,6 +264,94 @@ def test_list_agencies(replay_fixture: ReplayFixture) -> None:
     assert (result.meta.total, result.meta.vintage, result.meta.published_at) == (None,) * 3
     assert_time_between(result.meta.retrieved_at, before, after)
     assert sent_urls(route) == [f"{API}/agency/findAll"]
+
+
+AGENCY_LOOKUPS: list[tuple[dict[str, Any], tuple[str, str], str, str, dict[str, Any]]] = [
+    (
+        {"agency_acronym": "WAOB"},
+        ("agency_find_by_acronym", "waob"),
+        "esmis_api_agency_findByAcronym",
+        f"{API}/agency/findByAcronym/WAOB",
+        {"agency_acronym": WAOB},
+    ),
+    (
+        {"agency_id": 3},
+        ("agency_find_by_id", "3"),
+        "esmis_api_agency_findById",
+        f"{API}/agency/findById/3",
+        {},
+    ),
+]
+"""WAOB by each key: the call, its recording, the operation, the request and ``meta.names``,
+which names the acronym asked for, as the record's own ``title`` does."""
+
+
+@pytest.mark.parametrize(
+    ("key", "fixture", "operation", "url", "names"), AGENCY_LOOKUPS, ids=["acronym", "number"]
+)
+def test_get_agency(
+    replay_fixture: ReplayFixture,
+    key: dict[str, Any],
+    fixture: tuple[str, str],
+    operation: str,
+    url: str,
+    names: dict[str, Any],
+) -> None:
+    route = replay_fixture(*fixture)
+    result = tasks.get_agency(**key)
+    assert [result.data] == recorded(list[Agency], *fixture)
+    assert (result.data.id, result.data.acronym) == ("3", "WAOB")
+    assert result.data.title == WAOB["WAOB"]
+    assert result.meta.endpoint == operation
+    assert result.meta.request == key
+    assert result.meta.names == names
+    assert (result.meta.total, result.meta.vintage, result.meta.published_at) == (None,) * 3
+    assert sent_urls(route) == [url]
+
+
+def test_get_agency_refuses_an_acronym_the_agency_table_lacks(
+    respx_mock: respx.MockRouter,
+) -> None:
+    """ESMIS answers an unknown acronym with an empty list, so the packaged table's check comes
+    first (conventions §5)."""
+    with pytest.raises(UnknownCode) as caught:
+        tasks.get_agency("waob")
+    message = str(caught.value)
+    assert message.startswith("'waob' is not an agency_acronym in the packaged agency list")
+    assert NOTHING_SENT in message
+    assert "Did you mean WAOB (World Agricultural Outlook Board)?" in message
+    assert respx_mock.calls.call_count == 0
+
+
+def test_get_agency_by_an_unknown_number_is_not_found(replay_fixture: ReplayFixture) -> None:
+    route = replay_fixture("agency_find_by_id", "unknown")
+    with pytest.raises(NotFoundError) as caught:
+        tasks.get_agency(agency_id=999999999)
+    assert str(caught.value) == (
+        "ESMIS has no record at GET /api/v1/agency/findById/999999999 (HTTP 404)"
+    )
+    assert len(sent_urls(route)) == 1
+
+
+def test_get_agency_whose_acronym_esmis_dropped_is_not_found(
+    replay_fixture: ReplayFixture,
+) -> None:
+    """A code that the packaged list holds and ESMIS's answer lacks is ``NotFoundError``
+    (conventions §5).
+
+    NOT RECORDED at this acronym: ``agency_find_by_acronym/unknown.json``, the empty list that
+    ESMIS answers an acronym it does not know with, served for ``WAOB``, as for an acronym that
+    it dropped since the table was fetched (conventions §10, kind 3).
+    """
+    route = replay_fixture(
+        "agency_find_by_acronym", "unknown", url=f"{API}/agency/findByAcronym/WAOB"
+    )
+    with pytest.raises(NotFoundError) as caught:
+        tasks.get_agency("WAOB")
+    assert str(caught.value) == (
+        "ESMIS has no agency 'WAOB': GET /api/v1/agency/findByAcronym/WAOB answered no result"
+    )
+    assert len(sent_urls(route)) == 1
 
 
 def packaged_file(name: str) -> dict[str, Any]:
@@ -589,6 +689,70 @@ def test_get_publication(replay_fixture: ReplayFixture) -> None:
     assert sent_urls(route) == [f"{API}/publication/findByIdentifier/wasde"]
 
 
+@pytest.mark.parametrize(
+    ("publication_id", "identifier"),
+    [(1659, "wasde"), (654, "Market Trade Economic Division/SSS-yearbook")],
+    ids=["1659", "654"],
+)
+def test_get_publication_by_its_number(
+    replay_fixture: ReplayFixture, publication_id: int, identifier: str
+) -> None:
+    """654 is the one publication that no lookup by identifier reaches
+    (``docs/upstream/OBSERVED.md``, "An identifier carrying ``/`` cannot be looked up")."""
+    route = replay_fixture("publication_find_by_id", str(publication_id))
+    result = tasks.get_publication(publication_id=publication_id)
+    case = ("publication_find_by_id", str(publication_id))
+    assert [result.data] == recorded(PublicationResults, *case).results
+    assert (result.data.id, result.data.identifier) == (str(publication_id), [identifier])
+    assert result.meta.endpoint == "esmis_api_publication_findById"
+    assert result.meta.request == {"publication_id": publication_id}
+    assert (result.meta.total, result.meta.vintage, result.meta.published_at) == (None,) * 3
+    assert sent_urls(route) == [f"{API}/publication/findById/{publication_id}"]
+
+
+def test_a_publication_by_an_unknown_number_is_not_found(replay_fixture: ReplayFixture) -> None:
+    """ESMIS answers an unknown number with HTTP 404 on both lookups, where it answers an
+    unknown identifier with nothing (``docs/upstream/OBSERVED.md``, "Absence answers differ per
+    lookup"), so ``list_releases`` refuses the one and lists nothing for the other."""
+    publication = replay_fixture("publication_find_by_id", "unknown")
+    releases = replay_fixture("release_find_by_pub_id", "unknown")
+    with pytest.raises(NotFoundError) as caught:
+        tasks.get_publication(publication_id=99999999)
+    assert str(caught.value) == (
+        "ESMIS has no record at GET /api/v1/publication/findById/99999999 (HTTP 404)"
+    )
+    with pytest.raises(NotFoundError) as caught:
+        tasks.list_releases(publication_id=999999999)
+    assert str(caught.value) == (
+        "ESMIS has no record at GET /api/v1/release/findByPubId/999999999 (HTTP 404)"
+    )
+    assert len(sent_urls(publication)) == len(sent_urls(releases)) == 1
+
+
+ONE_OF_TWO: dict[str, tuple[str, str, str]] = {
+    "get_agency": ("agency_acronym", "WAOB", "agency_id"),
+    "get_publication": ("publication_identifier", "wasde", "publication_id"),
+    "list_releases": ("publication_identifier", "wasde", "publication_id"),
+}
+"""Each task that takes one of two keys of its record: the text's name with a value, and the
+number's name."""
+
+
+@pytest.mark.parametrize("task", ONE_OF_TWO)
+def test_none_or_both_of_the_two_keys_is_refused_before_any_request(
+    respx_mock: respx.MockRouter, task: str
+) -> None:
+    text, value, number = ONE_OF_TWO[task]
+    for keys, given in (({}, "neither was given"), ({text: value, number: 3}, "both were given")):
+        with pytest.raises(InvalidRequestError) as caught:
+            getattr(tasks, task)(**keys)
+        assert str(caught.value) == (
+            f"pass exactly one of {text} and {number}: {given}. {NOTHING_SENT}"
+        )
+        assert caught.value.source == SOURCE
+    assert respx_mock.calls.call_count == 0
+
+
 def test_get_publication_refuses_an_identifier_that_two_publications_share(
     replay_fixture: ReplayFixture,
 ) -> None:
@@ -601,8 +765,8 @@ def test_get_publication_refuses_an_identifier_that_two_publications_share(
         tasks.get_publication("AMS_1045")
     assert str(caught.value) == (
         "ESMIS answered GET /api/v1/publication/findByIdentifier/AMS_1045 with 2 publications, "
-        "1443 and 2064, so the identifier names no one publication and none is returned; "
-        f"{SEARCH_BY_KEYWORD}, and its answer holds each publication whole."
+        "1443 and 2064, so the identifier names no one publication and none is returned; pass "
+        "publication_id=1443 or publication_id=2064 in its place."
     )
     assert caught.value.source == SOURCE
     assert sent_urls(route) == [f"{API}/publication/findByIdentifier/AMS_1045"]
@@ -624,7 +788,7 @@ def test_get_publication_with_a_slash_is_refused(replay_fixture: ReplayFixture) 
     with pytest.raises(InvalidRequestError, match="encoded slash") as caught:
         tasks.get_publication(SLASHED)
     message = str(caught.value)
-    assert message.endswith("every publication but 654 has one without '/'.")
+    assert "Pass the publication's number as publication_id" in message
     named = re.findall(r"\b(?:list|get|search|download)_[a-z_]+", message)
     assert named == ["list_publications"], "a lookup that a task has, and no other"
 
@@ -635,6 +799,7 @@ def test_list_releases_with_a_slash_is_refused(replay_fixture: ReplayFixture) ->
     with pytest.raises(InvalidRequestError, match="encoded slash") as caught:
         tasks.list_releases(SLASHED, page=0)
     assert "/api/v1/release/findByIdentifier/" in str(caught.value)
+    assert "Pass the publication's number as publication_id" in str(caught.value)
     assert caught.value.source == SOURCE
     assert len(sent_urls(route)) == 1
 
@@ -654,12 +819,16 @@ def test_an_identifier_with_a_space_is_looked_up_as_any_other(
     assert sent_urls(releases) == [f"{API}/release/findByIdentifier/{quoted}?page=0"]
 
 
-def test_the_texts_on_a_slash_say_that_publication_654_has_no_other() -> None:
-    """The tool's description and the arguments' texts that ask for an identifier without
-    ``/`` say that publication 654 has none, as the packaged table counts it."""
+def test_the_texts_on_a_slash_name_the_number() -> None:
+    """Each text of an argument that asks for an identifier without ``/`` names
+    ``publication_id``, the way to any publication, 654 among them, whose one identifier
+    holds a ``/``, as the packaged table counts it."""
     for task in (tasks.get_publication, tasks.list_releases):
-        assert "publication 654" in (task.__doc__ or ""), task.__name__
-    assert "but publication 654" in (tasks.get_publication.__doc__ or "").split("Args:")[0]
+        arguments = (task.__doc__ or "").split("Args:")[1]
+        identifier = arguments.split("publication_identifier:")[1].split("publication_id:")[0]
+        assert "without ``/``" in identifier, task.__name__
+        assert "``publication_id``" in identifier, task.__name__
+        assert "``654``" in arguments.split("publication_id:")[1], task.__name__
 
 
 def test_list_releases_one_page(replay_fixture: ReplayFixture) -> None:
@@ -671,6 +840,93 @@ def test_list_releases_one_page(replay_fixture: ReplayFixture) -> None:
     assert result.meta.total == 703, "upstream's count for the whole publication"
     assert (result.meta.vintage, result.meta.published_at) == (None, None)
     assert sent_urls(route) == [f"{WASDE_RELEASES}?page=0"]
+
+
+def test_list_releases_by_the_publication_s_number(replay_fixture: ReplayFixture) -> None:
+    """WASDE by its number: the releases that its identifier lists, from the other operation."""
+    route = replay_fixture("release_find_by_pub_id", "1659_page0", match_params=["page"])
+    result = tasks.list_releases(publication_id=1659, page=0)
+    assert result.data == recorded_releases("release_find_by_pub_id", "1659_page0")
+    assert result.data == releases_of("wasde_page0")
+    assert result.meta.endpoint == "esmis_api_release_findByPubId"
+    assert result.meta.request == {"publication_id": 1659, "page": 0}
+    assert (result.meta.total, result.meta.notes) == (703, [])
+    assert sent_urls(route) == [f"{API}/release/findByPubId/1659?page=0"]
+
+
+def test_list_releases_of_publication_654(replay_fixture: ReplayFixture) -> None:
+    """A walk by number, on the publication that no identifier reaches: three releases on one
+    page, which upstream's count ends."""
+    route = replay_fixture("release_find_by_pub_id", "654_page0", match_params=["page"])
+    result = tasks.list_releases(publication_id=654)
+    assert [release.id for release in result.data] == ["339342", "339343", "339344"]
+    assert result.meta.request == {"publication_id": 654}
+    assert result.meta.total == 3
+    assert sent_urls(route) == [f"{API}/release/findByPubId/654?page=0"]
+
+
+def test_list_releases_by_number_keeps_the_two_publications_of_a_shared_identifier_apart(
+    replay_fixture: ReplayFixture,
+) -> None:
+    """``AMS_1045`` lists the releases of 1443 and 2064 in one list, and each number its own
+    alone: both together hold the 706 rows of the shared list (``docs/upstream/OBSERVED.md``,
+    "An identifier that two publications share answers both")."""
+    replay_fixture("release_find_by_pub_id", "1443_page0", match_params=["page"])
+    replay_fixture("release_find_by_pub_id", "2064_page0", match_params=["page"])
+    first = tasks.list_releases(publication_id=1443, page=0)
+    second = tasks.list_releases(publication_id=2064, page=0)
+    assert {tuple(release.identifier) for release in first.data} == {("AMS_1045",)}
+    assert {tuple(release.identifier) for release in second.data} == {("MD_DA530", "AMS_1045")}
+    assert (first.meta.total, second.meta.total) == (2, 704)
+
+
+def test_a_walk_by_number_keeps_the_bound_and_the_stop_rule(replay_fixture: ReplayFixture) -> None:
+    """WASDE by its number: without ``since`` its 29 pages are refused after the first request,
+    and from a ``since`` after page 0's newest release, of 2026-10-09, the walk ends there."""
+    route = replay_fixture("release_find_by_pub_id", "1659_page0", match_params=["page"])
+    with pytest.raises(InvalidRequestError) as caught:
+        tasks.list_releases(publication_id=1659)
+    assert str(caught.value) == (
+        "the walk needs more than the 24 pages that one call fetches: upstream counts 703 "
+        "records on 29 pages of 25, and the walk reached page 1 of 29 after 1 request. It "
+        "returns nothing; pass page to fetch one page at a time."
+    )
+    result = tasks.list_releases(publication_id=1659, since=date(2026, 10, 10))
+    assert (result.data, result.meta.total, result.meta.notes) == ([], 703, [])
+    assert result.meta.request == {"publication_id": 1659, "since": date(2026, 10, 10)}
+    assert sent_urls(route) == [f"{API}/release/findByPubId/1659?page=0"], "once, then the cache"
+
+
+def test_a_walk_by_number_refuses_a_page_of_another_size(respx_mock: respx.MockRouter) -> None:
+    """NOT RECORDED: page 0 of ``release_find_by_pub_id`` for 654 as recorded on 2026-12-03, its
+    pager's ``items_per_page`` changed in memory from 25 to 50, a form upstream was not seen to
+    send (conventions §10, kind 4): the refusal names the request by the number."""
+    body = recorded_body("release_find_by_pub_id", "654_page0")
+    body["pager"]["items_per_page"] = 50
+    respx_mock.get(f"{API}/release/findByPubId/654").respond(json=body)
+    with pytest.raises(InvalidRequestError) as caught:
+        tasks.list_releases(publication_id=654)
+    assert str(caught.value).startswith(
+        "ESMIS answered page 0 of GET /api/v1/release/findByPubId/654 in pages of 50 items"
+    )
+
+
+def test_list_releases_writes_no_note_for_a_number_without_releases(
+    respx_mock: respx.MockRouter,
+) -> None:
+    """An unknown number is a 404, so the empty list says that the publication has no release,
+    and the note on an unknown identifier stays out.
+
+    NOT RECORDED: page 0 of ``release_find_by_pub_id`` for 654 as recorded on 2026-12-03, its
+    releases and its counts taken out in memory, a form upstream was not seen to send
+    (conventions §10, kind 4).
+    """
+    body = recorded_body("release_find_by_pub_id", "654_page0")
+    body["results"] = []
+    body["pager"] |= {"total_pages": 0, "total_results": 0}
+    respx_mock.get(f"{API}/release/findByPubId/654").respond(json=body)
+    result = tasks.list_releases(publication_id=654)
+    assert (result.data, result.meta.total, result.meta.notes) == ([], 0, [])
 
 
 def test_list_releases_answers_a_page_of_a_shared_identifier_as_esmis_lists_it(
@@ -1327,6 +1583,116 @@ def test_get_release(replay_fixture: ReplayFixture) -> None:
     assert sent_urls(route) == [f"{API}/release/findById/796099"]
 
 
+def route_answer(task: str, params: dict[str, Any]) -> tuple[int, Any]:
+    """The status and the body of the HTTP route of ``task``, whose request to ESMIS is replayed."""
+    app = FastAPI()
+    app.include_router(router)
+    answer = TestClient(app).get(f"/{SOURCE}/{task}", params=params)
+    return answer.status_code, answer.json()
+
+
+def test_a_release_id_goes_in_as_it_came_out(replay_fixture: ReplayFixture, tmp_path: Path) -> None:
+    """``Release.id`` is a text, which the tasks that take a release id read as the number."""
+    replay_fixture("release_find_by_identifier", "wasde_page0", match_params=["page"])
+    route = replay_fixture("release_find_by_id", "796099")
+    replay_fixture("download_release_file", "wasde1026_txt")
+    latest = tasks.list_releases("wasde", page=0).data[0]
+    assert latest.id == "796099"
+    assert tasks.get_release(latest.id) == tasks.get_release(796099)
+    file = tasks.download_release_file(latest.id, dest=tmp_path / "wasde.txt", format="txt")
+    assert (file.meta.vintage, file.meta.request["release_id"]) == ("796099", 796099)
+    assert sent_urls(route) == [f"{API}/release/findById/796099"]
+
+
+NUMBERS: dict[str, tuple[str, str, dict[str, Any], tuple[str, str]]] = {
+    "get_release": ("release_id", "796099", {}, ("release_find_by_id", "796099")),
+    "get_publication": ("publication_id", "1659", {}, ("publication_find_by_id", "1659")),
+    "list_releases": (
+        "publication_id",
+        "654",
+        {"page": 0},
+        ("release_find_by_pub_id", "654_page0"),
+    ),
+    "get_agency": ("agency_id", "3", {}, ("agency_find_by_id", "3")),
+}
+"""Each task that takes a record's number: its argument, a record's ``id`` as ESMIS prints it,
+what the call passes beside it, and the recording that answers."""
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("task", NUMBERS)
+async def test_the_tool_and_the_route_take_an_id_as_a_number_or_as_its_text(
+    replay_fixture: ReplayFixture, task: str
+) -> None:
+    """One answer, ``meta.request`` included, whichever form goes in; the HTTP route reads
+    every query parameter from a text (https://github.com/xippios/sdk-usda-esmis/issues/30)."""
+    param, text, others, fixture = NUMBERS[task]
+    replay_fixture(*fixture)
+    direct = await getattr(tasks, f"{task}_async")(**{param: int(text)}, **others)
+    expected = direct.model_dump(mode="json")
+    assert expected["meta"]["request"] == {param: int(text), **others}
+    assert await getattr(tasks, f"{task}_async")(**{param: text}, **others) == direct
+    for value in (text, int(text)):
+        arguments = {param: value, **others}
+        payload = await mcp_call(server, f"usda_esmis_{task}", arguments)
+        status, body = route_answer(task, arguments)
+        assert status == 200
+        for served in (payload, body):
+            assert served["data"] == expected["data"]
+            assert served["meta"]["request"] == expected["meta"]["request"]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("text", [" 796099 ", "0796099", "+796099", "796_099", "796099.0"])
+async def test_the_tool_and_the_route_read_every_text_that_0_4_0_read(
+    replay_fixture: ReplayFixture, text: str
+) -> None:
+    """The tool and the route of 0.4.0 took an integer, so pydantic read these texts as one, and
+    a call that was answered stays answered (sdk-core ADR-0039, decision 1)."""
+    route = replay_fixture("release_find_by_id", "796099")
+    payload = await mcp_call(server, "usda_esmis_get_release", {"release_id": text})
+    status, body = route_answer("get_release", {"release_id": text})
+    assert status == 200
+    assert payload["meta"]["request"] == body["meta"]["request"] == {"release_id": 796099}
+    assert sent_urls(route) == [f"{API}/release/findById/796099"]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("text", ["abc", "", "796099.5", "wasde"])
+@pytest.mark.parametrize("task", [*NUMBERS, "download_release_file"])
+async def test_a_text_that_is_no_number_is_refused_before_any_request(
+    respx_mock: respx.MockRouter, tmp_path: Path, task: str, text: str
+) -> None:
+    param = NUMBERS[task][0] if task in NUMBERS else "release_id"
+    refusal = (
+        f"{param} ({text!r}) is not a number. {NOTHING_SENT} Pass the id that the record "
+        "prints, as a number or as its text."
+    )
+    arguments: dict[str, Any] = {param: text}
+    if task in tasks.BULK_TASKS:
+        arguments |= {"dest": tmp_path / "wasde1026.txt", "format": "txt"}
+    with pytest.raises(InvalidRequestError) as caught:
+        await getattr(tasks, f"{task}_async")(**arguments)
+    assert str(caught.value) == refusal
+    assert caught.value.source == SOURCE
+    assert caught.value.__cause__ is None
+    if task not in tasks.BULK_TASKS:
+        assert await mcp_call_text(server, f"usda_esmis_{task}", arguments) == (
+            f"error: InvalidRequestError: {refusal}"
+        )
+        status, body = route_answer(task, arguments)
+        assert (status, body["title"], body["detail"]) == (422, "InvalidRequestError", refusal)
+    assert respx_mock.calls.call_count == 0
+
+
+def test_the_texts_of_the_numbers_name_both_forms() -> None:
+    for task in (*NUMBERS, "download_release_file"):
+        param = NUMBERS[task][0] if task in NUMBERS else "release_id"
+        arguments = (getattr(tasks, task).__doc__ or "").split("Args:")[1]
+        text = " ".join(arguments.split(f"{param}:")[1].split())
+        assert "as a number or as its text" in text[:120], task
+
+
 def test_the_files_of_a_release_are_get_release_s_answer() -> None:
     """No task lists a release's files beside ``get_release``, whose answer holds their URLs
     and whose ``Release.release_files()`` reads their names and formats in Python."""
@@ -1752,7 +2118,7 @@ async def test_the_bulk_task_is_no_tool_and_no_route() -> None:
         served = name not in bulk
         assert (tool_name(SOURCE, fn) in tools) is served, name
         assert (f"/{SOURCE}/{name}" in routes) is served, name
-    assert len(tools) == len(routes) == 7
+    assert len(tools) == len(routes) == 8
 
 
 type McpCase = tuple[str, dict[str, Any], list[tuple[str, str]], list[str], Callable[..., bool]]
@@ -1772,6 +2138,13 @@ MCP_CASES: list[McpCase] = [
         [("agency_find_all", "all")],
         [f"{API}/agency/findAll"],
         lambda payload: len(payload["data"]) == 9,
+    ),
+    (
+        "get_agency",
+        {"agency_acronym": "WAOB"},
+        [("agency_find_by_acronym", "waob")],
+        [f"{API}/agency/findByAcronym/WAOB"],
+        lambda payload: payload["data"]["id"] == "3",
     ),
     (
         "list_publications",
@@ -1975,17 +2348,15 @@ def test_the_readme_scope_names_each_operation_no_task_reads() -> None:
     read.add(PackagedList.load(PACKAGE, "publication").endpoint)
     unread = operations - read
     assert unread == {
-        "esmis_api_agency_findByAcronym",
-        "esmis_api_agency_findById",
         "esmis_api_publication_findByAgency",
-        "esmis_api_publication_findById",
-        "esmis_api_release_findByPubId",
     }
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "\n## Scope\n" in readme
     scope = readme.split("\n## Scope\n", 1)[1].split("\n## ", 1)[0]
     bullets = ["- " + item for item in scope.split("\n- ")[1:]]
     issue = "https://github.com/xippios/sdk-usda-esmis/issues/"
+    listed = {operation for operation in operations if f"`{operation}`" in "".join(bullets)}
+    assert listed == unread | {"esmis_api_publication_findAll"}, "none that a task reads whole"
     for operation in sorted(unread):
         named = [bullet for bullet in bullets if f"`{operation}`" in bullet]
         assert len(named) == 1, operation
