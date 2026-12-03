@@ -54,6 +54,7 @@ import respx
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
+from mcp.server.mcpserver.utilities.func_metadata import func_metadata
 from pydantic import TypeAdapter
 from xippios.core import (
     Downloaded,
@@ -2026,6 +2027,33 @@ async def test_a_null_identifier_alone_is_refused_as_neither_key(
         f"publication_id: neither was given. {NOTHING_SENT}"
     )
     assert respx_mock.calls.call_count == 0
+
+
+@pytest.mark.parametrize("task", BY_NUMBER_654)
+def test_the_mcp_layer_reads_the_identifier_as_a_text_alone(task: str) -> None:
+    """The argument model that the MCP SDK builds from the task types the identifier ``str``
+    alone, the validator of a ``null`` in its metadata, so that its reading of a text as JSON
+    first keeps each text a text (https://github.com/xippios/sdk-usda-esmis/issues/103)."""
+    metadata = func_metadata(getattr(tasks, task))
+    assert metadata.arg_model.model_fields["publication_identifier"].annotation is str
+    texts = {text for text, _ in TEXTS_OF_LIST_RELEASES.values()} | {
+        *TEXTS_OF_GET_PUBLICATION.values()
+    }
+    for text in sorted(texts):
+        arguments = {"publication_identifier": text}
+        assert metadata.pre_parse_json(arguments) == arguments, text
+
+
+@pytest.mark.anyio
+async def test_the_tools_publish_the_identifier_as_an_optional_text() -> None:
+    """Both tools' schemas type the identifier a string, as 0.4.0's did, no longer required."""
+    tools = {tool.name: tool for tool in await server.list_tools()}
+    for task in BY_NUMBER_654:
+        schema = tools[f"usda_esmis_{task}"].input_schema
+        published = dict(schema["properties"]["publication_identifier"])
+        assert published.pop("description")
+        assert published == {"default": None, "title": "Publication Identifier", "type": "string"}
+        assert "publication_identifier" not in schema.get("required", [])
 
 
 @pytest.mark.anyio
