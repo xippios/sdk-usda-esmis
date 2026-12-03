@@ -11,11 +11,12 @@ pages, the latest ``release_datetime`` first), the same answer as
 HTTP 200 with empty ``results`` and every pager count ``0`` (``unknown.json``), returned
 as such, where ``esmis_api_release_findByPubId`` answers an unknown id with a 404.
 
-The identifier is URL-quoted with ``safe=""``. The refusal of one carrying ``/`` is
-carried over from ``esmis_api_publication_findByIdentifier``, where it is recorded
-(``tests/fixtures/publication_find_by_identifier/with_slash.json``); it is not recorded
-here. The same web server answers both paths, so ``_client.classify`` would raise it as
-``InvalidRequestError`` here too.
+The identifier is URL-quoted with ``safe=""``, so one with a space is looked up as any other
+(``with_space.json``, ``"Market and Trade Economics Division"``). ESMIS's web server refuses
+one carrying ``/`` with the HTML 404 it answers the publication lookup with
+(``with_slash.json``, ``"Market and Trade Economics Division/FDS"``), which
+``_client.classify`` raises as ``InvalidRequestError`` (``docs/upstream/OBSERVED.md``, "An
+identifier carrying ``/`` cannot be looked up").
 """
 
 from urllib.parse import quote
@@ -45,8 +46,7 @@ async def release_find_by_identifier(
         releases.
 
     Raises:
-        InvalidRequestError: The identifier carries ``/``, which ESMIS refuses, as recorded
-            for the publication lookup by identifier.
+        InvalidRequestError: The identifier carries ``/``, which ESMIS refuses.
     """
     path = f"/api/v1/release/findByIdentifier/{quote(publication_identifier, safe='')}"
     return await client.get_answer(

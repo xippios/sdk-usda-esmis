@@ -6,7 +6,11 @@ their publication's ID.": the path parameter ``publicationId``, an ``integer`` i
 document (its example: ``2179``), and the query parameter ``page``, an integer, default
 ``0``; the response ``ReleaseResults``, 0-based pages of 25. Recorded:
 ``tests/fixtures/release_find_by_pub_id/1659_page0.json`` (703 WASDE releases, 29 pages,
-the latest ``release_datetime`` first). An unknown publication id answers HTTP 404
+the latest ``release_datetime`` first). Of two publications that share an identifier each
+answers its own releases alone (``1443_page0.json`` and ``2064_page0.json``;
+``docs/upstream/OBSERVED.md``, "An identifier that two publications share answers both"),
+and publication 654, whose one identifier holds a ``/``, its three (``654_page0.json``). An
+unknown publication id answers HTTP 404
 ``{"message": ""}`` (``unknown.json``), which ``_client.classify`` raises as
 ``NotFoundError``, not an empty page.
 """

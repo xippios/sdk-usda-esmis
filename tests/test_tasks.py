@@ -1032,8 +1032,9 @@ def test_the_stop_rule_of_list_releases_reads_a_page_s_newest_release(
 
 
 def test_the_tolerance_covers_the_order_recorded() -> None:
-    """On findAll's two recorded pages, no release is dated more than 14 days before one
-    catalogued earlier; the order beyond them is read from WASDE's recordings (next test).
+    """On the first two pages of findAll recorded, no release is dated more than 14 days before
+    one catalogued earlier, the gap the tolerance is taken from; what the walk relies on is the
+    order of the pages (next test).
     """
     dated = {
         int(release.id): printed_date(release)
