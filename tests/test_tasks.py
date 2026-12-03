@@ -47,6 +47,7 @@ from importlib import resources
 from itertools import combinations, pairwise
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import pytest
 import respx
@@ -1881,6 +1882,100 @@ async def test_the_tool_and_the_route_read_every_text_that_0_4_0_read(
     assert status == 200
     assert payload["meta"]["request"] == body["meta"]["request"] == {"release_id": 796099}
     assert sent_urls(route) == [f"{API}/release/findById/796099"]
+
+
+TEXTS_OF_LIST_RELEASES: dict[str, tuple[str, dict[str, Any]]] = {
+    "null-page": ("null", {"page": 0}),
+    "null-walk": ("null", {}),
+    "null-since": ("null", {"since": date(2026, 1, 1)}),
+    "null-spaced": (" null ", {"page": 0}),
+    "array": ("[1]", {"page": 0}),
+    "object": ("{}", {"page": 0}),
+    "array-of-a-text": ('["wasde"]', {"page": 0}),
+    "object-of-a-number": ('{"a": 1}', {"page": 0}),
+    "empty": ("", {"page": 0}),
+}
+"""Texts as ``publication_identifier`` of ``list_releases``, with what the call passes beside
+each: eight that read as JSON ``null``, an array or an object, which 0.4.0's tool answered with
+the empty list and its note, and the empty text, which 0.4.0 sent as an identifier too."""
+
+TEXTS_OF_GET_PUBLICATION = {
+    "null": "null",
+    "null-spaced": " null",
+    "array": "[1]",
+    "object": "{}",
+    "empty": "",
+}
+"""Texts as ``publication_identifier`` of ``get_publication``: four that read as JSON, which
+0.4.0's tool refused with ``NotFoundError`` after its request, and the empty text."""
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("text", "others"), TEXTS_OF_LIST_RELEASES.values(), ids=TEXTS_OF_LIST_RELEASES
+)
+async def test_list_releases_takes_every_text_as_the_identifier_as_0_4_0_did(
+    replay_fixture: ReplayFixture, text: str, others: dict[str, Any]
+) -> None:
+    """The tool hands the text on as the identifier, as the route and Python do and as 0.4.0's
+    tool did, so a call that was answered stays answered (sdk-core ADR-0039, decision 1). The
+    MCP layer reads a text as JSON first unless the argument is typed ``str`` alone
+    (https://github.com/xippios/sdk-usda-esmis/issues/103).
+
+    NOT RECORDED at these identifiers: ``release_find_by_identifier/unknown.json``, ESMIS's
+    answer to ``nope-nope``, served at each text's path, as ESMIS answers every identifier it
+    does not know alike (``docs/upstream/OBSERVED.md``, "Absence answers differ per lookup";
+    conventions §10, kind 3).
+    """
+    url = f"{API}/release/findByIdentifier/{quote(text, safe='')}"
+    route = replay_fixture("release_find_by_identifier", "unknown", url=url)
+    direct = await tasks.list_releases_async(text, **others)
+    assert (direct.data, direct.meta.total) == ([], 0)
+    assert direct.meta.request == {"publication_identifier": text, **others}
+    assert direct.meta.endpoint == "esmis_api_release_findByIdentifier"
+    (note,) = direct.meta.notes
+    assert note.startswith(f"ESMIS counts no release for the identifier {text!r}, ")
+    expected = direct.model_dump(mode="json")["meta"]
+    payload = await mcp_call(server, "usda_esmis_list_releases", expected["request"])
+    status, body = route_answer("list_releases", expected["request"])
+    assert status == 200
+    for served in (payload, body):
+        assert served["data"] == []
+        assert served["meta"]["request"] == expected["request"]
+        assert served["meta"]["notes"] == [note]
+    assert sent_urls(route) == [f"{url}?page=0"], "one request, the cache answering the others"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("text", TEXTS_OF_GET_PUBLICATION.values(), ids=TEXTS_OF_GET_PUBLICATION)
+async def test_get_publication_takes_every_text_as_the_identifier_as_0_4_0_did(
+    replay_fixture: ReplayFixture, text: str
+) -> None:
+    """The tool hands the text on as the identifier and raises ``NotFoundError``, as the route
+    and Python do and as 0.4.0's tool did, never ``InvalidRequestError``
+    (https://github.com/xippios/sdk-usda-esmis/issues/103).
+
+    NOT RECORDED at these identifiers: ``publication_find_by_identifier/unknown.json``, ESMIS's
+    empty answer to an identifier it does not know, served at each text's path, as ESMIS answers
+    every such identifier alike (``docs/upstream/OBSERVED.md``, "Absence answers differ per
+    lookup"; conventions §10, kind 3).
+    """
+    path = f"/api/v1/publication/findByIdentifier/{quote(text, safe='')}"
+    route = replay_fixture("publication_find_by_identifier", "unknown", url=f"{BASE_URL}{path}")
+    refusal = (
+        f"ESMIS has no publication with the identifier {text!r}: GET {path} answered no "
+        f"result; {SEARCH_BY_KEYWORD}"
+    )
+    with pytest.raises(NotFoundError) as caught:
+        await tasks.get_publication_async(text)
+    assert str(caught.value) == refusal
+    arguments = {"publication_identifier": text}
+    assert await mcp_call_text(server, "usda_esmis_get_publication", arguments) == (
+        f"error: NotFoundError: {refusal}"
+    )
+    status, body = route_answer("get_publication", arguments)
+    assert (status, body["title"], body["detail"]) == (404, "NotFoundError", refusal)
+    assert sent_urls(route) == [f"{BASE_URL}{path}"], "one request, the cache answering the others"
 
 
 @pytest.mark.anyio
