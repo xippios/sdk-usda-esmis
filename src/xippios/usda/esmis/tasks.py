@@ -14,7 +14,7 @@ What every task follows:
   ``meta.request`` holds the parameters the caller gave, none left ``None``
   (sdk-core ADR-0041), and a number given as its text as the number; for the download, the
   ``release_id``, ``format`` and ``name`` given, never ``dest``, and the chosen file's ``url``.
-  ``meta.total`` is ``pager.total_results`` of the last page fetched for the three paged
+  ``meta.total`` is ``pager.total_results`` of the last page fetched for the four paged
   list tasks (sdk-core ADR-0034), ``None`` elsewhere.
   ``meta.retrieved_at`` is the client's time of the answer, the oldest where a task reads
   several, a walk's pages or a release and its file (sdk-core ADR-0037; conventions §4):
@@ -31,11 +31,15 @@ What every task follows:
 - The packaged answer: ``list_publications`` answers from ``reference/publication.json``,
   the table ``scripts/refresh_reference.py`` wrote from every page of
   ``esmis_api_publication_findAll``, and checks its ``agency_acronym`` against
-  ``reference/agency.json``, both read with core's ``PackagedList``, without a request.
-  Its ``meta`` is ``PackagedList.meta``'s (sdk-core ADR-0041, decision 1): ``retrieved_at`` the
-  table's ``fetched``, ``endpoint`` the operationId it came from, ``vintage``,
-  ``published_at`` and ``total`` empty. An acronym the agency table lacks is refused
-  with core's ``UnknownCode``, an ``InvalidRequestError``, naming the closest.
+  ``reference/agency.json``, and its ``status``, ``frequency`` and ``resource_type`` against the
+  values that those columns of the table hold (``params.publication_column``), both read with
+  core's ``PackagedList``, without a request. ``list_publications``'s ``meta`` is
+  ``PackagedList.meta``'s (sdk-core ADR-0041, decision 1): ``retrieved_at`` the table's
+  ``fetched``, ``endpoint`` the operationId it came from, ``vintage``, ``published_at`` and
+  ``total`` empty. An acronym the agency table lacks is refused with core's ``UnknownCode``, an
+  ``InvalidRequestError``, naming the closest, and a value that a column never holds with the
+  values it holds. ``list_publication_details`` reads the same publications live, page by
+  page, with all fifteen fields of ``Publication``, its ``meta`` that of a paged list task.
 - Absence, as recorded per lookup: an unknown number, a release's, a publication's or an
   agency's, answers HTTP 404, raised by ``_client.classify`` as ``NotFoundError``, from
   ``list_releases`` too, since ESMIS refuses the publication; an unknown publication
@@ -98,12 +102,13 @@ from xippios.usda.esmis.models import (
     Agency,
     Pager,
     Publication,
+    PublicationResults,
     PublicationRow,
     Release,
     ReleaseFile,
     ReleaseResults,
 )
-from xippios.usda.esmis.params import AGENCIES, PACKAGE
+from xippios.usda.esmis.params import AGENCIES, PACKAGE, PUBLICATION_COLUMNS, publication_column
 
 __all__ = [
     "download_release_file",
@@ -111,6 +116,7 @@ __all__ = [
     "get_publication",
     "get_release",
     "list_agencies",
+    "list_publication_details",
     "list_publications",
     "list_recent_releases",
     "list_releases",
@@ -132,7 +138,7 @@ or route hands out. Written by hand, as the template renders it from v0.3.0; cor
 ``tool_functions``, which ``mcp.py`` and ``http.py`` serve, reads it from this module and
 leaves its names out."""
 
-# Four tools have an entry, each the family default cap, 200 rows or 64 KB, with a note
+# Five tools have an entry, each the family default cap, 200 rows or 64 KB, with a note
 # of its own that names the tool's parameters for seeing the rest, since the default note
 # names none (conventions §8, sdk-core ADR-0038). The notes carry the cap's advice, so the task
 # docstrings, which are the tool descriptions, leave it out (sdk-core's handover,
@@ -141,7 +147,7 @@ leaves its names out."""
 #   paged (sdk-core ADR-0061, decision 9): it answers from the packaged table, 2522 rows
 #   fetched on 2026-10-27, so a second run costs upstream nothing, and the adapter's offset
 #   reads the rest of a cut answer in further calls, the 2,008 rows of AMS among them;
-#   its note names the filters beside the offset.
+#   its note names the five filters beside the offset.
 # - list_releases, called without page, answers a publication's releases from since on,
 #   up to 24 pages of 25: its note names since, until and page.
 # - search_publications, called without page, answers every match of a keyword, about
@@ -152,13 +158,18 @@ leaves its names out."""
 #   from since on, lately a page of 25 every two or three weeks; a release on
 #   /release/findAll is about 0.46 KB (335 to 575 bytes on its pages 0 and 1), so 64 KB
 #   cuts after some 140 rows, before the 200-row cap: its note names since, until and page.
-# The three walking tools keep no paged cap: a continuation would walk upstream again once
+# - list_publication_details, called with agency_acronym and without page, answers an agency's
+#   publications whole, up to 24 pages of 25; the packaged table counts 371 for NASS. A
+#   publication is about 0.56 KB on publication_find_all's page 0 (14,079 bytes for 25), so
+#   64 KB cuts 371 such rows at 108, before the 200-row cap, and a page of 25 fits: its note
+#   names page, the one way past the cut.
+# The four walking tools keep no paged cap: a continuation would walk upstream again once
 # the cache's 300 s have passed. Every other tool keeps the default and its note:
 # list_agencies answers 9 rows, and get_agency, get_publication and get_release one record.
 MCP_CAPS: Mapping[str, ResultCap] = {
     "list_publications": ResultCap(
-        note="filter with search (text of an id, an identifier or a title) or agency_acronym "
-        "(as list_agencies spells it) to narrow the list",
+        note="filter with search (text of an id, an identifier or a title), agency_acronym "
+        "(as list_agencies spells it), status, frequency or resource_type to narrow the list",
         paged=True,
     ),
     "list_releases": ResultCap(
@@ -171,6 +182,9 @@ MCP_CAPS: Mapping[str, ResultCap] = {
     "list_recent_releases": ResultCap(
         note="narrow the window with since and until (e.g. 2026-10-20), or pass page (0 for "
         "the 25 newest catalogued releases, then 1, 2, ...) to see the rest",
+    ),
+    "list_publication_details": ResultCap(
+        note="pass page (0, 1, 2, ...; 25 publications a page) to see the rest",
     ),
 }
 
@@ -189,6 +203,8 @@ AGENCY_LIST = "esmis_api_agency_findAll"
 AGENCY = "esmis_api_agency_findByAcronym"
 AGENCY_BY_ID = "esmis_api_agency_findById"
 SEARCH = "esmis_api_publication_search"
+PUBLICATION_LIST = "esmis_api_publication_findAll"
+PUBLICATIONS_BY_AGENCY = "esmis_api_publication_findByAgency"
 PUBLICATION = "esmis_api_publication_findByIdentifier"
 PUBLICATION_BY_ID = "esmis_api_publication_findById"
 RELEASE = "esmis_api_release_findById"
@@ -561,23 +577,57 @@ async def get_agency_async(
     return Result(data=agency, meta=meta)
 
 
+def _no_close(value: object, codes: Mapping[object, str]) -> Sequence[tuple[object, str]]:
+    """No value of a column is offered as the closest: the refusal names every one it holds."""
+    return ()
+
+
+def _check_column(column: str, value: str) -> None:
+    """Refuse a value that a column of the packaged publication table never holds.
+
+    By core's one check on ``params.publication_column`` (conventions §5; sdk-core ADR-0045),
+    compared exactly, as the filter compares; the refusal names every value the column holds,
+    ``""`` among them for ``frequency``, in the order of their first rows.
+
+    Raises:
+        UnknownCode: The column never holds ``value``, before the table is filtered.
+    """
+    codes = publication_column(column)
+    held = ", ".join(
+        repr(code) for code in dict.fromkeys(r[column] for r in codes.packaged.records)
+    )
+    codes.check(
+        column,
+        value,
+        closest=_no_close,
+        otherwise=f"The packaged table's {column} is one of {held}.",
+        reason=f"list_publications keeps the rows whose {column} equals the value exactly, so a "
+        "value that the table never holds would keep none.",
+    )
+
+
 @names_codes(agency_acronym=AGENCIES)
 async def list_publications_async(
-    *, search: str | None = None, agency_acronym: str | None = None
+    *,
+    search: str | None = None,
+    agency_acronym: str | None = None,
+    status: str | None = None,
+    frequency: str | None = None,
+    resource_type: str | None = None,
 ) -> Result[list[PublicationRow]]:
-    """Every ESMIS publication (report series) from the packaged table, filtered by text or agency.
+    """Every ESMIS publication (report series) from the packaged table, filtered by text or column.
 
     Answered from the table of 2522 publications the package fetched from
-    ``esmis_api_publication_findAll`` on 2026-10-27 (``reference/publication.json``),
-    without a request; ``search_publications`` searches upstream live instead. A
-    publication ESMIS added since is missing until the package's next refresh. Each row
-    keeps a publication's ``id``, ``identifier``, ``title``, ``agency_acronym``,
-    ``publication_agency_export_1``, ``frequency``, ``status`` and ``resource_type``, in
-    upstream order; ``get_publication`` and ``list_releases`` take one of its ``identifier``
-    values, or its ``id`` as ``publication_id``. ``meta.retrieved_at`` is when the
-    table was fetched, and ``meta.names`` names each agency by its title. An
-    ``agency_acronym`` the packaged agency table lacks raises ``InvalidRequestError`` naming
-    the closest acronyms.
+    ``esmis_api_publication_findAll`` on 2026-10-27, without a request;
+    ``list_publication_details`` reads them live with all fields, ``search_publications`` by
+    keyword. A publication ESMIS added since is missing until the package's next refresh.
+    Each row keeps a publication's ``id``, ``identifier``, ``title``,
+    ``agency_acronym``, ``publication_agency_export_1``, ``frequency``, ``status`` and
+    ``resource_type``, in upstream order; ``get_publication`` and ``list_releases`` take one of
+    its ``identifier`` values, or its ``id`` as ``publication_id``. ``meta.retrieved_at`` is
+    when the table was fetched, and ``meta.names`` names each agency by its title. An
+    ``agency_acronym`` the agency table lacks, or a value a column never holds, raises
+    ``InvalidRequestError`` naming the closest acronyms or the values held.
 
     Args:
         search: Keep the publications where this text occurs, ignoring case, in the id,
@@ -589,6 +639,15 @@ async def list_publications_async(
             publications), ``"WAOB"`` (2), ``"AMS-LPS"``; one of ``"FAS"``, ``"ERS"``,
             ``"WAOB"``, ``"NASS"``, ``"AMS"``, ``"AMS-CT"``, ``"AMS-DA"``, ``"AMS-SC"``,
             ``"AMS-LPS"`` as packaged. ``None`` (the default) keeps every agency.
+        status: Keep the publications whose ``status`` is exactly this: ``"Active"`` (2033)
+            or ``"Inactive"`` (489). ``None`` (the default) keeps both.
+        frequency: Keep the publications whose ``frequency`` is exactly this: ``"Weekly"``
+            (842), ``"Daily"`` (693), ``"Not specified"`` (329), ``"Other"`` (212),
+            ``"Annually"`` (180), ``"Monthly"`` (178), ``"Seasonal"`` (84), ``"Bi-weekly"``
+            (3) or ``""`` (1). ``None`` (the default) keeps every one.
+        resource_type: Keep the publications whose ``resource_type`` is exactly this:
+            ``"Report"`` (2404), ``"Statistical bulletin"`` (78) or ``"Dataset"`` (40).
+            ``None`` (the default) keeps every one.
     """
     if agency_acronym is not None:
         AGENCIES.check(
@@ -597,15 +656,84 @@ async def list_publications_async(
             reason="list_publications keeps the publications that list the acronym exactly, "
             "so one no agency has would select nothing.",
         )
+    columns = dict(zip(PUBLICATION_COLUMNS, (status, frequency, resource_type), strict=True))
+    for column, value in columns.items():
+        if value is not None:
+            _check_column(column, value)
     table = PackagedList.load(PACKAGE, "publication")
     rows = [
         row
         for row in table.parse(PublicationRow, source=SOURCE)
         if matches(search, row.id, *row.identifier, row.title)
         and (agency_acronym is None or agency_acronym in (row.agency_acronym or ()))
+        and all(value is None or getattr(row, c) == value for c, value in columns.items())
     ]
-    meta = table.meta(SOURCE, request={"search": search, "agency_acronym": agency_acronym})
-    return Result(data=rows, meta=meta)
+    request = {"search": search, "agency_acronym": agency_acronym} | columns
+    return Result(data=rows, meta=table.meta(SOURCE, request=request))
+
+
+async def _publications(agency_acronym: str | None, page: int) -> Answer[PublicationResults]:
+    """Page ``page`` of every publication, or of one agency's."""
+    if agency_acronym is None:
+        return await api.publication_find_all(page)
+    return await api.publication_find_by_agency(agency_acronym, page)
+
+
+@names_codes(agency_acronym=AGENCIES)
+async def list_publication_details_async(
+    *, agency_acronym: str | None = None, page: int | None = None
+) -> Result[list[Publication]]:
+    """ESMIS publications (report series) read live with every field, keywords and coming releases.
+
+    One request per page of 25, in upstream order: ``esmis_api_publication_findAll``, or
+    ``esmis_api_publication_findByAgency`` for ``agency_acronym``. ``page`` given returns that
+    page; omitted, the pages are walked from page 0, at most 24 requests, 96 attempts with the
+    client's retries, and a list of more than 24 pages is refused after its first request,
+    naming ``page``, as every publication (101 pages) is, while an agency's list of up to 600
+    answers whole. ``list_publications`` answers eight of the fields from the packaged
+    table without a request. Agencies stand in ``agency_acronym`` on the whole list and in
+    ``publication_agency_export_1`` on an agency's, as upstream prints them. ``meta.total`` is
+    upstream's count. An ``agency_acronym`` the packaged agency table lacks raises
+    ``InvalidRequestError`` naming the closest, before any request.
+
+    Args:
+        agency_acronym: An agency's ``acronym``, spelled exactly as ``list_agencies`` spells
+            it, e.g. ``"WAOB"`` (2 publications), ``"ERS"``; one of ``"FAS"``, ``"ERS"``,
+            ``"WAOB"``, ``"NASS"``, ``"AMS"``, ``"AMS-CT"``, ``"AMS-DA"``, ``"AMS-SC"``,
+            ``"AMS-LPS"`` as packaged. ``None`` (the default) lists every publication.
+        page: A 0-based page of 25, e.g. ``0``; ``None`` (the default) walks the pages.
+    """
+    if agency_acronym is None:
+        endpoint, path = PUBLICATION_LIST, "/api/v1/publication/findAll"
+    else:
+        AGENCIES.check(
+            "agency_acronym",
+            agency_acronym,
+            reason="ESMIS answers an acronym that it does not know with an empty list.",
+        )
+        endpoint, path = PUBLICATIONS_BY_AGENCY, _path("publication/findByAgency", agency_acronym)
+    request = {"agency_acronym": agency_acronym, "page": page}
+    if page is not None:
+        answer = await _publications(agency_acronym, page)
+        meta = _meta(endpoint, [answer.retrieved_at], request, total=_total(answer.payload.pager))
+        return Result(data=answer.payload.results, meta=meta)
+    retrieved: list[datetime] = []
+
+    async def fetch(offset: int) -> _Page[Publication]:
+        number = offset // PAGE_SIZE
+        answer = await _publications(agency_acronym, number)
+        retrieved.append(answer.retrieved_at)
+        return _page(answer.payload.pager, answer.payload.results, number, f"GET {path}")
+
+    publications, total = await fetch_pages(
+        fetch,
+        page_size=PAGE_SIZE,
+        most=WALK_PAGES,
+        paging="page",
+        key=_publication_id,
+        source=SOURCE,
+    )
+    return Result(data=publications, meta=_meta(endpoint, retrieved, request, total=total))
 
 
 async def search_publications_async(
@@ -971,6 +1099,7 @@ get_agency = sync(get_agency_async)
 get_publication = sync(get_publication_async)
 get_release = sync(get_release_async)
 list_agencies = sync(list_agencies_async)
+list_publication_details = sync(list_publication_details_async)
 list_publications = sync(list_publications_async)
 list_recent_releases = sync(list_recent_releases_async)
 list_releases = sync(list_releases_async)

@@ -7,7 +7,10 @@ every tool but the bulk task is called end to end through the MCP server. Each a
 test builds, or changes in memory, says where it comes from and names its kind where it is
 built (conventions §10).
 ``list_publications`` answers from the packaged tables in ``reference/`` and sends
-nothing: its tests mount no fixture and check that no request left. Four answers
+nothing: its tests mount no fixture and check that no request left; ``list_publication_details``
+replays the pages of publications recorded for the wrappers that day
+(``publication_find_all/page0.json`` and ``page500.json``, and
+``publication_find_by_agency/waob_page0.json``). Four answers
 were recorded for the tasks: WASDE's release page 1 (``release_find_by_identifier/
 wasde_page1.json``), whose ids from before ESMIS's migration do not follow the dates,
 the October 2026 WASDE ``.txt`` (``download_release_file/wasde1026_txt.json``), the
@@ -83,6 +86,7 @@ from xippios.usda.esmis.mcp import server
 from xippios.usda.esmis.models import (
     Agency,
     Pager,
+    Publication,
     PublicationResults,
     PublicationRow,
     Release,
@@ -196,7 +200,10 @@ def call_form(task: Callable[..., object]) -> str:
 CALL_FORMS = {
     "list_agencies": "()",
     "get_agency": "(agency_acronym=None, *, agency_id=None)",
-    "list_publications": "(*, search=None, agency_acronym=None)",
+    "list_publications": (
+        "(*, search=None, agency_acronym=None, status=None, frequency=None, resource_type=None)"
+    ),
+    "list_publication_details": "(*, agency_acronym=None, page=None)",
     "search_publications": "(query, *, page=None)",
     "get_publication": "(publication_identifier=None, *, publication_id=None)",
     "list_releases": (
@@ -228,6 +235,7 @@ UNTYPED: Any = tasks
 BY_POSITION: dict[str, Callable[[Path], object]] = {
     "get_agency": lambda _: UNTYPED.get_agency(None, 3),
     "list_publications": lambda _: UNTYPED.list_publications("wheat"),
+    "list_publication_details": lambda _: UNTYPED.list_publication_details("WAOB"),
     "get_publication": lambda _: UNTYPED.get_publication(None, 1659),
     "search_publications": lambda _: UNTYPED.search_publications("wasde", 0),
     "list_releases": lambda _: UNTYPED.list_releases("wasde", date(2026, 1, 1)),
@@ -417,6 +425,21 @@ def test_list_publications_by_agency_acronym(acronym: str, count: int) -> None:
     assert result.meta.request == {"agency_acronym": acronym}
 
 
+def test_the_agency_counts_the_readme_quotes_are_the_packaged_table_s() -> None:
+    """The README quotes AMS's, NASS's and ERS's counts as the packaged table holds them, since
+    ``esmis_api_publication_findByAgency`` is recorded for WAOB alone: 2,007 of the 2,008 rows
+    that list AMS list one of its programs beside it, so ESMIS's count of AMS may differ.
+    """
+    ams = tasks.list_publications(agency_acronym="AMS").data
+    beside = [row for row in ams if any(a.startswith("AMS-") for a in row.agency_acronym or [])]
+    assert (len(ams), len(beside)) == (2008, 2007)
+    counts = {a: len(tasks.list_publications(agency_acronym=a).data) for a in ("NASS", "ERS")}
+    assert counts == {"NASS": 371, "ERS": 121}
+    readme = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
+    assert "counts 2,008 publications for AMS, 371 for NASS and 121 for ERS" in readme
+    assert "2,007 of the 2,008 rows that list AMS list it beside one of its programs" in readme
+
+
 @pytest.mark.parametrize("search", [None, "xippios-matches-nothing"])
 def test_list_publications_names_the_acronym_asked_for(search: str | None) -> None:
     """``meta.names`` names the agency asked for, by its title, also where no row matches."""
@@ -434,6 +457,83 @@ def test_list_publications_with_both_filters() -> None:
     by_search = tasks.list_publications(search="wheat").data
     by_agency = tasks.list_publications(agency_acronym="ERS").data
     assert result.data == [row for row in by_agency if row in by_search], "both, upstream order"
+
+
+COLUMN_FILTERS: list[tuple[str, str, int]] = [
+    ("status", "Active", 2033),
+    ("status", "Inactive", 489),
+    ("frequency", "Monthly", 178),
+    ("frequency", "", 1),
+    ("resource_type", "Dataset", 40),
+    ("resource_type", "Statistical bulletin", 78),
+]
+"""A filter on a column of the packaged table, a value the column holds and the rows that hold
+it, as ``models.py`` counts them (https://github.com/xippios/sdk-usda-esmis/issues/41)."""
+
+
+@pytest.mark.parametrize(("column", "value", "count"), COLUMN_FILTERS)
+def test_list_publications_keeps_the_rows_whose_column_equals_the_value(
+    respx_mock: respx.MockRouter, column: str, value: str, count: int
+) -> None:
+    result = tasks.list_publications(**{column: value})
+    assert len(result.data) == count
+    assert all(getattr(row, column) == value for row in result.data)
+    assert result.meta.request == {column: value}
+    assert respx_mock.calls.call_count == 0
+
+
+def test_the_empty_frequency_is_publication_1172_s() -> None:
+    assert [row.id for row in tasks.list_publications(frequency="").data] == ["1172"]
+
+
+def test_list_publications_with_every_filter() -> None:
+    """Each filter keeps its rows, and together they keep the rows that each keeps."""
+    filters = {"search": "wasde", "agency_acronym": "WAOB", "status": "Active"}
+    filters |= {"frequency": "Monthly", "resource_type": "Report"}
+    result = tasks.list_publications(**filters)
+    assert [row.id for row in result.data] == ["1659"]
+    assert result.meta.request == filters
+    ers = tasks.list_publications(agency_acronym="ERS", status="Active", resource_type="Dataset")
+    by_agency = tasks.list_publications(agency_acronym="ERS").data
+    active = tasks.list_publications(status="Active").data
+    datasets = tasks.list_publications(resource_type="Dataset").data
+    assert len(ers.data) == 5
+    assert ers.data == [row for row in by_agency if row in active and row in datasets]
+
+
+HELD = {
+    "status": "'Active', 'Inactive'",
+    "frequency": (
+        "'Weekly', 'Monthly', 'Daily', 'Bi-weekly', 'Other', 'Annually', 'Not specified', "
+        "'Seasonal', ''"
+    ),
+    "resource_type": "'Report', 'Dataset', 'Statistical bulletin'",
+}
+"""The values each column holds in the packaged table, in the order of their first rows."""
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [("status", "active"), ("frequency", "monthly"), ("resource_type", "Statistical Bulletin")],
+)
+def test_list_publications_refuses_a_value_its_column_never_holds(
+    respx_mock: respx.MockRouter, column: str, value: str
+) -> None:
+    """A value is compared exactly, so one the column never holds would keep no row: it is
+    refused with the values the column holds, before the table is filtered
+    (https://github.com/xippios/sdk-usda-esmis/issues/41)."""
+    with pytest.raises(UnknownCode) as caught:
+        tasks.list_publications(search="wheat", **{column: value})
+    refusal = caught.value
+    assert (refusal.param, refusal.value, refusal.list_name) == (column, value, "publication")
+    assert str(refusal) == (
+        f"{value!r} is not a {column} in the packaged publication list (fetched 2026-10-27). "
+        f"{NOTHING_SENT} The packaged table's {column} is one of {HELD[column]}. "
+        f"list_publications keeps the rows whose {column} equals the value exactly, so a value "
+        "that the table never holds would keep none. If upstream added it since, the packaged "
+        "list is out of date."
+    )
+    assert respx_mock.calls.call_count == 0
 
 
 @pytest.mark.parametrize(
@@ -525,8 +625,8 @@ def test_every_publication_but_654_has_an_identifier_without_a_slash() -> None:
 
 CAP_NOTE = (
     "showing 200 of 2522 rows (cap: 200 rows or 65536 bytes); filter with search (text of an "
-    "id, an identifier or a title) or agency_acronym (as list_agencies spells it) to narrow "
-    "the list; continue with offset=200"
+    "id, an identifier or a title), agency_acronym (as list_agencies spells it), status, "
+    "frequency or resource_type to narrow the list; continue with offset=200"
 )
 """The note of the MCP tool called without a filter: the default cap, paged, with its note."""
 
@@ -544,15 +644,16 @@ def test_the_python_task_returns_the_whole_table_the_tool_caps() -> None:
 
 
 CAPPED_PARAMETERS = {
-    "list_publications": ["search", "agency_acronym"],
+    "list_publications": ["search", "agency_acronym", "status", "frequency", "resource_type"],
     "list_releases": ["since", "until", "page"],
     "search_publications": ["page"],
     "list_recent_releases": ["since", "until", "page"],
+    "list_publication_details": ["page"],
 }
 """The tools with a cap of their own, and the parameters each cap's note names."""
 
 
-def test_four_tools_keep_the_default_cap_with_a_note_naming_their_parameters() -> None:
+def test_five_tools_keep_the_default_cap_with_a_note_naming_their_parameters() -> None:
     assert set(tasks.MCP_CAPS) == set(CAPPED_PARAMETERS)
     paged = [name for name, cap in tasks.MCP_CAPS.items() if cap.paged]
     assert paged == ["list_publications"], "the one tool whose second run sends no request"
@@ -593,8 +694,15 @@ def test_four_tools_keep_the_default_cap_with_a_note_naming_their_parameters() -
             "since and until (e.g. 2026-10-20), or pass page (0 for the 25 newest catalogued "
             "releases, then 1, 2, ...) to see the rest",
         ),
+        (
+            "list_publication_details",
+            lambda: tasks.list_publication_details(page=0),
+            ("publication_find_all", "page0"),
+            "showing 10 of 25 rows (cap: 10 rows or 65536 bytes); pass page (0, 1, 2, ...; 25 "
+            "publications a page) to see the rest",
+        ),
     ],
-    ids=["list_releases", "search_publications", "list_recent_releases"],
+    ids=["list_releases", "search_publications", "list_recent_releases", "details"],
 )
 def test_a_cut_list_carries_its_tools_note(
     replay_fixture: ReplayFixture,
@@ -675,6 +783,88 @@ async def test_a_page_of_another_size_stops_the_walk(respx_mock: respx.MockRoute
     )
     assert caught.value.source == SOURCE
     assert sent_urls(route) == [f"{API}/publication/search?query=wasde&page=0"]
+
+
+WAOB_PUBLICATIONS = f"{API}/publication/findByAgency/WAOB"
+
+
+@pytest.mark.parametrize("page", [None, 0], ids=["walked", "page"])
+def test_list_publication_details_of_an_agency_with_every_field(
+    replay_fixture: ReplayFixture, page: int | None
+) -> None:
+    """WAOB's two publications fill one short page, which ends a walk, each with the fifteen
+    fields of ``Publication``: the agency's acronym stands in ``publication_agency_export_1``
+    and ``agency_acronym`` is absent, as on every publication operation but
+    ``esmis_api_publication_findAll`` (``docs/upstream/OBSERVED.md``, "``agency_acronym`` comes
+    from one operation alone")."""
+    route = replay_fixture("publication_find_by_agency", "waob_page0", match_params=["page"])
+    arguments: dict[str, Any] = {"agency_acronym": "WAOB", "page": page}
+    result = tasks.list_publication_details(**arguments)
+    case = ("publication_find_by_agency", "waob_page0")
+    assert result.data == recorded(PublicationResults, *case).results
+    assert [publication.id for publication in result.data] == ["1659", "1699"]
+    assert len(Publication.model_fields) == 15
+    for publication in result.data:
+        assert len(publication.model_dump()) == 15
+        assert all((publication.keywords, publication.description, publication.subject))
+        assert publication.publication_agency_export_1 == ["WAOB"]
+        assert publication.agency_acronym is None
+    assert result.meta.endpoint == "esmis_api_publication_findByAgency"
+    assert result.meta.request == {
+        key: value for key, value in arguments.items() if value is not None
+    }
+    assert result.meta.total == 2
+    assert result.meta.names == {"agency_acronym": WAOB, "publication_agency_export_1": WAOB}
+    assert (result.meta.vintage, result.meta.published_at) == (None, None)
+    assert sent_urls(route) == [f"{WAOB_PUBLICATIONS}?page=0"]
+
+
+@pytest.mark.parametrize(("page", "count"), [(0, 25), (500, 0)])
+def test_list_publication_details_one_page_of_every_publication(
+    replay_fixture: ReplayFixture, page: int, count: int
+) -> None:
+    """A page past the last answers nothing, upstream's count kept (``docs/upstream/
+    OBSERVED.md``, "A page holds 25 items, and a page past the last is empty")."""
+    case = ("publication_find_all", f"page{page}")
+    route = replay_fixture(*case, match_params=["page"])
+    result = tasks.list_publication_details(page=page)
+    assert result.data == recorded(PublicationResults, *case).results
+    assert len(result.data) == count
+    assert all(publication.agency_acronym for publication in result.data)
+    assert result.meta.endpoint == "esmis_api_publication_findAll"
+    assert result.meta.request == {"page": page}
+    assert result.meta.total == PUBLICATIONS
+    assert sent_urls(route) == [f"{API}/publication/findAll?page={page}"]
+
+
+def test_list_publication_details_without_page_is_refused_past_the_bound(
+    replay_fixture: ReplayFixture,
+) -> None:
+    """Every publication fills 101 pages, more than the 24 that one call fetches."""
+    route = replay_fixture("publication_find_all", "page0", match_params=["page"])
+    with pytest.raises(InvalidRequestError) as caught:
+        tasks.list_publication_details()
+    assert str(caught.value) == (
+        "the walk needs more than the 24 pages that one call fetches: upstream counts 2,522 "
+        "records on 101 pages of 25, and the walk reached page 1 of 101 after 1 request. It "
+        "returns nothing; pass page to fetch one page at a time."
+    )
+    assert caught.value.source == SOURCE
+    assert sent_urls(route) == [f"{API}/publication/findAll?page=0"], "one request, then refused"
+
+
+def test_list_publication_details_refuses_an_acronym_the_agency_table_lacks(
+    respx_mock: respx.MockRouter,
+) -> None:
+    """ESMIS answers an unknown acronym with empty results (``publication_find_by_agency/
+    unknown.json``), so the packaged agency table's check comes first (conventions §5)."""
+    with pytest.raises(UnknownCode) as caught:
+        tasks.list_publication_details(agency_acronym="nass", page=0)
+    message = str(caught.value)
+    assert message.startswith("'nass' is not an agency_acronym in the packaged agency list")
+    assert NOTHING_SENT in message
+    assert "Did you mean NASS (National Agricultural Statistics Service)" in message
+    assert respx_mock.calls.call_count == 0
 
 
 def test_get_publication(replay_fixture: ReplayFixture) -> None:
@@ -2154,7 +2344,7 @@ async def test_the_bulk_task_is_no_tool_and_no_route() -> None:
         served = name not in bulk
         assert (tool_name(SOURCE, fn) in tools) is served, name
         assert (f"/{SOURCE}/{name}" in routes) is served, name
-    assert len(tools) == len(routes) == 8
+    assert len(tools) == len(routes) == 9
 
 
 type McpCase = tuple[str, dict[str, Any], list[tuple[str, str]], list[str], Callable[..., bool]]
@@ -2184,13 +2374,25 @@ MCP_CASES: list[McpCase] = [
     ),
     (
         "list_publications",
-        {"agency_acronym": "WAOB"},
+        {"agency_acronym": "WAOB", "status": "Active", "frequency": "Weekly"},
         [],
         [],
         lambda payload: (
-            [row["id"] for row in payload["data"]] == ["1659", "1699"]
+            [row["id"] for row in payload["data"]] == ["1699"]
             and payload["meta"]["retrieved_at"] == PACKAGED_FETCHED
             and payload["meta"]["endpoint"] == "esmis_api_publication_findAll"
+        ),
+    ),
+    (
+        "list_publication_details",
+        {"agency_acronym": "WAOB"},
+        [("publication_find_by_agency", "waob_page0")],
+        [f"{WAOB_PUBLICATIONS}?page=0"],
+        lambda payload: (
+            [row["id"] for row in payload["data"]] == ["1659", "1699"]
+            and all(len(row) == 15 and row["keywords"] for row in payload["data"])
+            and payload["meta"]["endpoint"] == "esmis_api_publication_findByAgency"
+            and payload["meta"]["total"] == 2
         ),
     ),
     (
@@ -2364,13 +2566,15 @@ def test_every_task_is_tested_through_the_mcp_server_or_is_bulk() -> None:
     assert tools | tasks.BULK_TASKS == set(tasks.__all__)
 
 
-def test_the_readme_scope_names_each_operation_no_task_reads() -> None:
-    """The README's ``## Scope`` names what of the OpenAPI document no caller reaches.
+def test_every_operation_has_a_task_and_the_readme_scope_names_none_out_of_reach() -> None:
+    """Every operation of the OpenAPI document is read by a task, so the README's ``## Scope``
+    names no operation or parameter that no caller reaches (sdk-core ADR-0060, decision 8;
+    https://github.com/xippios/sdk-faostat/issues/58, part 2).
 
-    Each operation that no task reads, and ``page`` of ``esmis_api_publication_findAll``,
-    whose table the package ships whole, stands in a bullet of its own with its public issue
-    (https://github.com/xippios/sdk-faostat/issues/58, part 2). The operations a task reads
-    are the operationIds that ``tasks`` names, and the packaged table's ``endpoint``.
+    The operations a task reads are the operationIds that ``tasks`` names; ``page`` of
+    ``esmis_api_publication_findAll``, whose table the package also ships whole, reaches a
+    caller through ``list_publication_details``
+    (https://github.com/xippios/sdk-usda-esmis/issues/23).
     """
     document = (ROOT / "docs" / "upstream" / "openapi" / "esmis_public_api.yaml").read_text(
         encoding="utf-8"
@@ -2381,26 +2585,12 @@ def test_the_readme_scope_names_each_operation_no_task_reads() -> None:
         for name, value in vars(tasks).items()
         if name.isupper() and isinstance(value, str) and value.startswith("esmis_api_")
     }
-    read.add(PackagedList.load(PACKAGE, "publication").endpoint)
-    unread = operations - read
-    assert unread == {
-        "esmis_api_publication_findByAgency",
-    }
+    assert len(operations) == 12
+    assert read == operations
+    assert "page" in inspect.signature(tasks.list_publication_details).parameters
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "\n## Scope\n" in readme
     scope = readme.split("\n## Scope\n", 1)[1].split("\n## ", 1)[0]
     bullets = ["- " + item for item in scope.split("\n- ")[1:]]
-    issue = "https://github.com/xippios/sdk-usda-esmis/issues/"
-    listed = {operation for operation in operations if f"`{operation}`" in "".join(bullets)}
-    assert listed == unread | {"esmis_api_publication_findAll"}, "none that a task reads whole"
-    for operation in sorted(unread):
-        named = [bullet for bullet in bullets if f"`{operation}`" in bullet]
-        assert len(named) == 1, operation
-        assert issue in named[0], operation
-    paged = [
-        bullet
-        for bullet in bullets
-        if "`page`" in bullet and "`esmis_api_publication_findAll`" in bullet
-    ]
-    assert len(paged) == 1
-    assert issue in paged[0]
+    assert [op for op in sorted(operations) if f"`{op}`" in "".join(bullets)] == []
+    assert "https://github.com/xippios/sdk-usda-esmis/issues/23" not in scope
