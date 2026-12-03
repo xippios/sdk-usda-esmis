@@ -7,15 +7,27 @@ Each task has a live smoke test, keyless, paced by the client at 30 requests a m
 ``get_publication``, ``list_releases`` (page 0), ``list_recent_releases`` (page 0, which
 also checks the id order its walk relies on), ``get_release`` (with its files' links) and
 ``download_release_file``; one more test checks that page 0 of a publication's releases
-runs newest first, so its first row is the latest release. The order across pages, by
-which ``list_releases`` ends a walk from ``since``, is held offline on the recorded pages
-and checked by no live test, since it takes four more requests a night (pages 1 to 4 of
-WASDE). Each checks the shape of what ESMIS answers today, never a
-value that changes with the next release. ``list_publications`` sends nothing: its test
-compares the packaged table's size with upstream's count today, read from page 0 of
-``esmis_api_publication_findAll``. The download fetches the current WASDE ``.txt`` alone,
-named by ``name=`` from the latest release, row 0 of ``list_releases``'s page 0, into a
-temporary directory, and checks the file's size, never what it says (sdk-core ADR-0020).
+runs newest first, so its first row is the latest release. Each checks the shape of what
+ESMIS answers today, never a value that changes with the next release.
+``list_publications`` sends nothing: its test compares the packaged table's size with
+upstream's count today, read from page 0 of ``esmis_api_publication_findAll``. The download
+fetches the current WASDE ``.txt`` alone, named by ``name=`` from the latest release, row 0
+of ``list_releases``'s page 0, into a temporary directory, and checks the file's size, never
+what it says (sdk-core ADR-0020).
+
+Beyond page 0 and a good answer (https://github.com/xippios/sdk-usda-esmis/issues/31): each
+release list is walked from a ``since`` on its page 1, so that the walk keeps a release of a
+second page and ends by its own rule; an unknown release id, an unknown identifier and one
+carrying ``/`` are refused as the tasks say; and one older WASDE ``.txt`` is downloaded from
+its hashed path. The order of a publication's releases past page 1, by which
+``list_releases`` ends a walk from ``since``, is held offline on the recorded pages.
+
+The run sends about 19 requests, counted from the calls, a path read twice once: one each
+for the agencies, the publications' count, the search, the publication, WASDE's page 0, the
+catalog's page 0 and the October 2026 WASDE, two for the latest WASDE's file, two for
+WASDE's pages 1 and 2, two or three for the catalog's pages from 1 on, as many as the
+releases of two weeks before page 1's newest fill, three for the refusals and two for the
+older file.
 
 The two packaged tables are held against upstream so: the agency table by core's nightly
 comparison, which fetches it through ``api.agency_find_all`` and compares it by acronym
@@ -27,14 +39,17 @@ in the log of ``live.yml``; core's response cache answers a second read of a pat
 lifetime, so the run sends fewer requests than its calls.
 """
 
+import re
+from datetime import date
 from pathlib import Path
 
 import pytest
+from xippios.core import InvalidRequestError, NotFoundError
 from xippios.core.testing.live import *  # noqa: F403
 
 from xippios.usda.esmis import api, tasks
 from xippios.usda.esmis._client import BASE_URL
-from xippios.usda.esmis.models import Pager
+from xippios.usda.esmis.models import Pager, Release
 from xippios.usda.esmis.params import AGENCIES
 
 pytestmark = [pytest.mark.live, pytest.mark.anyio]
@@ -54,6 +69,17 @@ WASDE = "wasde"
 OCTOBER_2026_WASDE = 796099
 """A WASDE release the catalog keeps, its id stable; its files are checked by shape and for a
 ``.txt`` (``test_get_release_live``)."""
+
+SEPTEMBER_2018_WASDE = 95560
+"""A WASDE release from before ESMIS's migration, whose files lie under the hashed
+three-segment path (``docs/upstream/OBSERVED.md``, "``Release.files`` paths take two
+shapes")."""
+SLASHED = "Market and Trade Economics Division/FDS"
+"""An identifier carrying ``/``, beside ``FDS`` of the same publication."""
+
+
+def printed_date(release: Release) -> date:
+    return release.release_datetime.date()
 
 
 async def test_list_agencies_live() -> None:
@@ -119,6 +145,27 @@ async def test_page_zero_of_a_publication_is_newest_first() -> None:
     assert times == sorted(times, reverse=True)
 
 
+async def test_a_walk_of_a_publication_crosses_a_page_and_ends_by_since() -> None:
+    """WASDE from the date of page 1's newest release: page 0 whole, then page 1's part.
+
+    Both pages come from the cache, so the walk itself asks for the page that ends it, the
+    first whose newest release is dated before ``since``. It returns only where a page does
+    end it: WASDE's list fills more pages than one walk reads.
+    """
+    first = await tasks.list_releases_async(WASDE, page=0)
+    second = await tasks.list_releases_async(WASDE, page=1)
+    since = max(printed_date(release) for release in second.data)
+    kept = [r.id for r in [*first.data, *second.data] if printed_date(r) >= since]
+    assert len(kept) > len(first.data), "a release of page 1 is from since on"
+    result = await tasks.list_releases_async(WASDE, since=since)
+    ids = [release.id for release in result.data]
+    assert ids[: len(kept)] == kept
+    assert len(ids) == len(set(ids))
+    assert all(printed_date(release) >= since for release in result.data)
+    assert result.meta.total is not None
+    assert result.meta.total > tasks.WALK_PAGES * tasks.PAGE_SIZE
+
+
 async def test_list_recent_releases_live() -> None:
     """Page 0 of every release: a full page, the highest id first, as the walk relies on."""
     result = await tasks.list_recent_releases_async(page=0)
@@ -128,6 +175,40 @@ async def test_list_recent_releases_live() -> None:
     assert result.meta.endpoint == "esmis_api_release_findAll"
     assert result.meta.total is not None
     assert result.meta.total >= len(result.data)
+
+
+async def test_a_walk_of_the_catalog_crosses_a_page_and_ends_by_its_rule() -> None:
+    """Every publication from the date of page 1's newest release, to the page that ends it.
+
+    The walk goes past page 1, whose newest release is dated ``since``, and its note names
+    the page that ended it, the first whose newest is dated more than the tolerance before.
+    """
+    first = await tasks.list_recent_releases_async(page=0)
+    second = await tasks.list_recent_releases_async(page=1)
+    since = max(printed_date(release) for release in second.data)
+    kept = {r.id for r in [*first.data, *second.data] if printed_date(r) >= since}
+    result = await tasks.list_recent_releases_async(since=since)
+    ids = [release.id for release in result.data]
+    assert kept <= set(ids)
+    assert len(ids) == len(set(ids))
+    assert all(printed_date(release) >= since for release in result.data)
+    ended = [re.match(r"The walk ended at page (\d+), ", note) for note in result.meta.notes]
+    assert [int(match[1]) > 1 for match in ended if match] == [True]
+
+
+async def test_an_unknown_release_id_is_not_found_live() -> None:
+    with pytest.raises(NotFoundError, match="ESMIS has no record at GET"):
+        await tasks.get_release_async(999999999)
+
+
+async def test_an_unknown_identifier_is_not_found_live() -> None:
+    with pytest.raises(NotFoundError, match="ESMIS has no publication with the identifier"):
+        await tasks.get_publication_async("xippios-no-such-identifier")
+
+
+async def test_an_identifier_carrying_a_slash_is_refused_live() -> None:
+    with pytest.raises(InvalidRequestError, match="does not accept an encoded slash"):
+        await tasks.get_publication_async(SLASHED)
 
 
 async def test_get_release_live() -> None:
@@ -169,3 +250,14 @@ async def test_download_release_file_live(tmp_path: Path) -> None:
     assert result.meta.request["name"] == txt.name
     assert result.meta.vintage == latest.id
     assert [path.name for path in tmp_path.iterdir()] == ["wasde.txt"]
+
+
+async def test_a_download_under_the_hashed_path_live(tmp_path: Path) -> None:
+    """An older release's ``.txt``, whose URL is the hashed path, comes whole and directly."""
+    dest = tmp_path / "wasde.txt"
+    result = await tasks.download_release_file_async(SEPTEMBER_2018_WASDE, dest=dest, format="txt")
+    hashed = rf"{re.escape(BASE_URL)}/sites/default/release-files/\w+/\w+/\w+/[^/]+\.txt"
+    assert re.fullmatch(hashed, str(result.meta.request["url"]))
+    assert result.data.bytes == dest.stat().st_size > 0
+    assert (result.data.content_type or "").startswith("text/")
+    assert result.meta.vintage == str(SEPTEMBER_2018_WASDE)
