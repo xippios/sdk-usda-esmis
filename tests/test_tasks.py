@@ -54,6 +54,7 @@ import respx
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
+from mcp.client import Client
 from mcp.server.mcpserver.utilities.func_metadata import func_metadata
 from pydantic import TypeAdapter
 from xippios.core import (
@@ -1894,21 +1895,20 @@ TEXTS_OF_LIST_RELEASES: dict[str, tuple[str, dict[str, Any]]] = {
     "object": ("{}", {"page": 0}),
     "array-of-a-text": ('["wasde"]', {"page": 0}),
     "object-of-a-number": ('{"a": 1}', {"page": 0}),
-    "empty": ("", {"page": 0}),
 }
 """Texts as ``publication_identifier`` of ``list_releases``, with what the call passes beside
 each: eight that read as JSON ``null``, an array or an object, which 0.4.0's tool answered with
-the empty list and its note, and the empty text, which 0.4.0 sent as an identifier too."""
+the empty list and its note. The empty text is ``SENT_FOR_THE_EMPTY_TEXT``'s."""
 
 TEXTS_OF_GET_PUBLICATION = {
     "null": "null",
     "null-spaced": " null",
     "array": "[1]",
     "object": "{}",
-    "empty": "",
 }
 """Texts as ``publication_identifier`` of ``get_publication``: four that read as JSON, which
-0.4.0's tool refused with ``NotFoundError`` after its request, and the empty text."""
+0.4.0's tool refused with ``NotFoundError`` after its request. The empty text is
+``SENT_FOR_THE_EMPTY_TEXT``'s."""
 
 
 @pytest.mark.anyio
@@ -1924,9 +1924,10 @@ async def test_list_releases_takes_every_text_as_the_identifier_as_0_4_0_did(
     (https://github.com/xippios/sdk-usda-esmis/issues/103).
 
     NOT RECORDED at these identifiers: ``release_find_by_identifier/unknown.json``, ESMIS's
-    answer to ``nope-nope``, served at each text's path, as ESMIS answers every identifier it
-    does not know alike (``docs/upstream/OBSERVED.md``, "Absence answers differ per lookup";
-    conventions §10, kind 3).
+    answer to ``nope-nope``, served at each text's path, which the text gives its segment as
+    ``nope-nope`` does, as ESMIS answers every identifier it does not know alike
+    (``docs/upstream/OBSERVED.md``, "Absence answers differ per lookup"; conventions §10,
+    kind 3).
     """
     url = f"{API}/release/findByIdentifier/{quote(text, safe='')}"
     route = replay_fixture("release_find_by_identifier", "unknown", url=url)
@@ -1957,9 +1958,10 @@ async def test_get_publication_takes_every_text_as_the_identifier_as_0_4_0_did(
     (https://github.com/xippios/sdk-usda-esmis/issues/103).
 
     NOT RECORDED at these identifiers: ``publication_find_by_identifier/unknown.json``, ESMIS's
-    empty answer to an identifier it does not know, served at each text's path, as ESMIS answers
-    every such identifier alike (``docs/upstream/OBSERVED.md``, "Absence answers differ per
-    lookup"; conventions §10, kind 3).
+    empty answer to an identifier it does not know, served at each text's path, which the text
+    gives its segment as the recorded identifier does, as ESMIS answers every such identifier
+    alike (``docs/upstream/OBSERVED.md``, "Absence answers differ per lookup"; conventions §10,
+    kind 3).
     """
     path = f"/api/v1/publication/findByIdentifier/{quote(text, safe='')}"
     route = replay_fixture("publication_find_by_identifier", "unknown", url=f"{BASE_URL}{path}")
@@ -1977,6 +1979,44 @@ async def test_get_publication_takes_every_text_as_the_identifier_as_0_4_0_did(
     status, body = route_answer("get_publication", arguments)
     assert (status, body["title"], body["detail"]) == (404, "NotFoundError", refusal)
     assert sent_urls(route) == [f"{BASE_URL}{path}"], "one request, the cache answering the others"
+
+
+SENT_FOR_THE_EMPTY_TEXT: dict[str, tuple[dict[str, Any], str]] = {
+    "list_releases": ({"page": 0}, f"{API}/release/findByIdentifier/?page=0"),
+    "get_publication": ({}, f"{API}/publication/findByIdentifier/"),
+}
+"""Each task that takes ``publication_identifier``: what the call passes beside the empty text,
+and the request it sends for it, whose path ends where the identifier's segment would stand."""
+
+
+class Unanswered(Exception):
+    """What a route raises in place of an answer, for a request whose answer no recording shows."""
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("task", SENT_FOR_THE_EMPTY_TEXT)
+async def test_the_empty_text_is_sent_as_the_identifier_as_0_4_0_sent_it(
+    respx_mock: respx.MockRouter, task: str
+) -> None:
+    """Python, the tool and the route send the empty text as the identifier, as 0.4.0 did, so no
+    text stands for the key left out (https://github.com/xippios/sdk-usda-esmis/issues/103).
+
+    The test asserts what was sent and nothing else. The path holds no segment for the
+    identifier, and no recording shows what ESMIS answers there, so the route raises
+    ``Unanswered`` in place of an answer and none is served as ESMIS's
+    (https://github.com/xippios/sdk-usda-esmis/issues/105).
+    """
+    others, sent = SENT_FOR_THE_EMPTY_TEXT[task]
+    route = respx_mock.get(sent.partition("?")[0]).mock(side_effect=Unanswered)
+    arguments = {"publication_identifier": "", **others}
+    with pytest.raises(Unanswered):
+        await getattr(tasks, f"{task}_async")(**arguments)
+    async with Client(server) as mcp_client:
+        tool_answer = await mcp_client.call_tool(f"usda_esmis_{task}", arguments)
+    assert tool_answer.is_error, "the tool answers nothing either"
+    with pytest.raises(Unanswered):
+        route_answer(task, arguments)
+    assert sent_urls(route) == [sent] * 3, "one request for each, no answer to cache"
 
 
 BY_NUMBER_654: dict[str, tuple[dict[str, Any], tuple[str, str], str]] = {
@@ -2037,7 +2077,8 @@ def test_the_mcp_layer_reads_the_identifier_as_a_text_alone(task: str) -> None:
     metadata = func_metadata(getattr(tasks, task))
     assert metadata.arg_model.model_fields["publication_identifier"].annotation is str
     texts = {text for text, _ in TEXTS_OF_LIST_RELEASES.values()} | {
-        *TEXTS_OF_GET_PUBLICATION.values()
+        *TEXTS_OF_GET_PUBLICATION.values(),
+        "",
     }
     for text in sorted(texts):
         arguments = {"publication_identifier": text}
