@@ -34,7 +34,7 @@ from collections import Counter
 from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime, timedelta
 from importlib import resources
-from itertools import pairwise
+from itertools import combinations, pairwise
 from pathlib import Path
 from typing import Any
 
@@ -148,8 +148,25 @@ def recent_of(case: str) -> list[Release]:
     return recorded(ReleaseResults, "release_find_all", case).results
 
 
+CATALOG = ["page0", "page1"]
+"""The recorded pages of every release (``release_find_all``), in the order of one walk."""
+
+
 def printed_date(release: Release) -> date:
     return release.release_datetime.date()
+
+
+def dated_after_an_earlier_page(pages: Sequence[Sequence[Release]]) -> timedelta:
+    """By how much a release on a later page is dated after the newest of an earlier page.
+
+    The largest over every pair of pages, and nothing where no later page holds a later date.
+    The walk of ``list_recent_releases`` ends at a page whose newest release is dated more
+    than ``tasks.ORDER_TOLERANCE`` before ``since``, so it reaches every release from any
+    ``since`` on exactly where this is at most that tolerance.
+    """
+    newest = [max(printed_date(release) for release in page) for page in pages]
+    gaps = [later - earlier for earlier, later in combinations(newest, 2)]
+    return max([timedelta(0), *gaps])
 
 
 def call_form(task: Callable[..., object]) -> str:
@@ -999,6 +1016,32 @@ def test_the_tolerance_covers_the_order_recorded() -> None:
     assert largest == timedelta(days=14) == tasks.ORDER_TOLERANCE, "796123 against 796122"
     assert {later for later, gap in gaps.items() if gap > timedelta(0)} == {796123, 796098}
     assert gaps[796098] == timedelta(days=9)
+
+
+def test_no_recorded_page_of_the_catalog_lists_a_release_past_the_tolerance() -> None:
+    """The order the walk of ``list_recent_releases`` from ``since`` relies on, on the pages
+    recorded (``docs/upstream/OBSERVED.md``, "``/release/findAll`` lists the highest id first";
+    https://github.com/xippios/sdk-usda-esmis/issues/29)."""
+    pages = [recent_of(case) for case in CATALOG]
+    assert dated_after_an_earlier_page(pages) <= tasks.ORDER_TOLERANCE
+
+
+@pytest.mark.parametrize(("days", "reached"), [(0, True), (14, True), (15, False)])
+def test_the_walk_reaches_a_release_up_to_the_tolerance_after_an_earlier_page(
+    days: int, reached: bool
+) -> None:
+    """What the measure says of the stop rule, at the tolerance and a day past it.
+
+    Page 1 as recorded is followed by a page whose one release is dated ``days`` after page
+    1's newest. Each page is an input of the test, not an answer from ESMIS.
+    """
+    earlier = recent_of("page1")
+    newest = max(release.release_datetime for release in earlier)
+    late = earlier[-1].model_copy(update={"release_datetime": newest + timedelta(days=days)})
+    assert dated_after_an_earlier_page([earlier, [late]]) == timedelta(days=days)
+    assert (timedelta(days=days) <= tasks.ORDER_TOLERANCE) is reached
+    ends = tasks._newest_before(printed_date(late) - tasks.ORDER_TOLERANCE)
+    assert ends(earlier) is not reached, "a walk from the late release's date ends before it"
 
 
 def test_the_bound_is_the_first_wasde_release_of_the_new_ids() -> None:
