@@ -3,10 +3,11 @@
 ``/add-endpoint`` adds them.
 
 Each task has a live smoke test, keyless, paced by the client at 30 requests a minute:
-``list_agencies``, ``list_publications``, ``search_publications`` (one short page),
-``get_publication``, ``list_releases`` (page 0), ``list_recent_releases`` (page 0, whose
-last release has the lower id), ``get_release`` (with its files' links) and
-``download_release_file``; one more test checks that page 0 of a publication's releases
+``list_agencies``, ``get_agency`` (WAOB by its acronym and by its number),
+``list_publications``, ``search_publications`` (one short page), ``get_publication``,
+``list_releases`` (page 0), ``list_recent_releases`` (page 0, whose last release has the
+lower id), ``get_release`` (with its files' links) and ``download_release_file``; one more
+test checks that page 0 of a publication's releases
 runs newest first, so its first row is the latest release. Each checks the shape of what
 ESMIS answers today, never a value that changes with the next release.
 ``list_publications`` sends nothing: its test compares the packaged table's size with
@@ -20,14 +21,17 @@ release list is walked from a ``since`` on its page 1, so that the walk keeps a 
 second page and ends by its own rule; an unknown release id, an unknown identifier and one
 carrying ``/`` are refused as the tasks say, and one with a space is found; and one older
 WASDE ``.txt`` is downloaded from its hashed path. The order of each list past the pages its
-walk reads here, by which the walk ends, is held offline on the recorded pages.
+walk reads here, by which the walk ends, is held offline on the recorded pages. Publication
+654, whose one identifier holds a ``/``, and its releases are read by its number
+(https://github.com/xippios/sdk-usda-esmis/issues/22).
 
-The run sends about 19 requests, counted from the calls, a path read twice once: one each
+The run sends about 23 requests, counted from the calls, a path read twice once: one each
 for the agencies, the publications' count, the search, the publication, WASDE's page 0, the
 catalog's page 0 and the October 2026 WASDE, two for the latest WASDE's file, two for
 WASDE's pages 1 and 2, two or three for the catalog's pages from 1 on, as many as the
 releases of two weeks before page 1's newest fill, three for the refusals, one for the
-identifier with a space and two for the older file.
+identifier with a space, two for the older file, two for WAOB by each key and two for
+publication 654 and its releases.
 
 The two packaged tables are held against upstream so: the agency table by core's nightly
 comparison, which fetches it through ``api.agency_find_all`` and compares it by acronym
@@ -78,6 +82,10 @@ SPACED = "Market and Trade Economics Division"
 """An identifier with a space, beside ``PEO`` of the same publication."""
 SLASHED = f"{SPACED}/FDS"
 """An identifier carrying ``/``, beside ``FDS`` of the same publication."""
+BY_NUMBER_ALONE = 654
+"""The publication whose one identifier holds a ``/``, so that its number alone opens it."""
+WAOB = ("WAOB", 3)
+"""The agency of WASDE, by its acronym and by its number."""
 
 
 def printed_date(release: Release) -> date:
@@ -90,6 +98,16 @@ async def test_list_agencies_live() -> None:
     assert all(agency.acronym and agency.id.isdigit() for agency in result.data)
     assert result.meta.endpoint == "esmis_api_agency_findAll"
     assert result.meta.total is None
+
+
+async def test_get_agency_live() -> None:
+    acronym, number = WAOB
+    by_acronym = await tasks.get_agency_async(acronym)
+    by_number = await tasks.get_agency_async(agency_id=number)
+    assert by_acronym.data == by_number.data
+    assert (by_number.data.acronym, by_number.data.id) == (acronym, str(number))
+    assert by_acronym.meta.endpoint == "esmis_api_agency_findByAcronym"
+    assert by_number.meta.endpoint == "esmis_api_agency_findById"
 
 
 PUBLICATION_TOLERANCE = 25
@@ -226,6 +244,17 @@ async def test_an_identifier_with_a_space_is_found_live() -> None:
     assert SPACED in result.data.identifier
 
 
+async def test_a_publication_and_its_releases_by_its_number_live() -> None:
+    """The publication that no lookup by identifier reaches, and what it released."""
+    publication = await tasks.get_publication_async(publication_id=BY_NUMBER_ALONE)
+    assert publication.data.id == str(BY_NUMBER_ALONE)
+    assert publication.meta.endpoint == "esmis_api_publication_findById"
+    releases = await tasks.list_releases_async(publication_id=BY_NUMBER_ALONE)
+    assert releases.data
+    assert all(set(r.identifier) & set(publication.data.identifier) for r in releases.data)
+    assert releases.meta.endpoint == "esmis_api_release_findByPubId"
+
+
 async def test_get_release_live() -> None:
     result = await tasks.get_release_async(OCTOBER_2026_WASDE)
     assert result.data.id == str(OCTOBER_2026_WASDE)
@@ -255,7 +284,7 @@ async def test_download_release_file_live(tmp_path: Path) -> None:
     assert txt is not None, f"the latest WASDE release has no txt file; its formats: {formats}"
     dest = tmp_path / "wasde.txt"
     result = await tasks.download_release_file_async(
-        int(latest.id), dest=dest, format="txt", name=txt.name
+        latest.id, dest=dest, format="txt", name=txt.name
     )
     assert result.data.path == dest
     assert result.data.bytes == dest.stat().st_size > 0

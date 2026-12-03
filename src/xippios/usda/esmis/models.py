@@ -114,7 +114,8 @@ class Agency(UpstreamModel):
 
     Attributes:
         id: ``id``, a JSON string of digits on the wire where the document says
-            ``integer``, e.g. ``"3"``; the ``agencyId`` of ``esmis_api_agency_findById``.
+            ``integer``, e.g. ``"3"``; the ``agencyId`` of ``esmis_api_agency_findById``, the
+            ``agency_id`` of ``get_agency``.
         title: ``title``, e.g. ``"World Agricultural Outlook Board"``.
         acronym: ``acronym``, e.g. ``"WAOB"``, ``"AMS-DA"``; the ``agencyAcronym`` of
             ``esmis_api_agency_findByAcronym`` and ``esmis_api_publication_findByAgency``.
@@ -180,7 +181,8 @@ class Publication(UpstreamModel):
 
     Attributes:
         id: ``id``, a string of digits, e.g. ``"1659"``; the ``publicationId`` of
-            ``esmis_api_publication_findById`` and ``esmis_api_release_findByPubId``.
+            ``esmis_api_publication_findById`` and ``esmis_api_release_findByPubId``, the
+            ``publication_id`` of ``get_publication`` and ``list_releases``.
         agency: ``agency``, the agency names, e.g. ``["World Agricultural Outlook
             Board"]``, ``["Agricultural Marketing Service", "Dairy Program"]``.
         title: ``title``, e.g. ``"World Agricultural Supply and Demand Estimates"``.
@@ -250,9 +252,10 @@ class PublicationRow(UpstreamModel):
     writes that ``None`` as JSON ``null``, so both keys are on every record.
 
     Attributes:
-        id: ``id``, a string of digits, e.g. ``"1659"``.
-        identifier: ``identifier``, one or more, e.g. ``["wasde"]``; what
-            ``get_publication`` and ``list_releases`` take.
+        id: ``id``, a string of digits, e.g. ``"1659"``; what ``get_publication`` and
+            ``list_releases`` take as ``publication_id``.
+        identifier: ``identifier``, one or more, e.g. ``["wasde"]``; what the two take as
+            ``publication_identifier``.
         title: ``title``, e.g. ``"World Agricultural Supply and Demand Estimates"``.
         agency_acronym: ``agency_acronym``, e.g. ``["WAOB"]``, ``["AMS", "AMS-DA"]``;
             ``None`` where upstream leaves it out.
