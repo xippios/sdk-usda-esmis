@@ -4,8 +4,8 @@
 
 Each task has a live smoke test, keyless, paced by the client at 30 requests a minute:
 ``list_agencies``, ``list_publications``, ``search_publications`` (one short page),
-``get_publication``, ``list_releases`` (page 0), ``list_recent_releases`` (page 0, which
-also checks the id order its walk relies on), ``get_release`` (with its files' links) and
+``get_publication``, ``list_releases`` (page 0), ``list_recent_releases`` (page 0, whose
+last release has the lower id), ``get_release`` (with its files' links) and
 ``download_release_file``; one more test checks that page 0 of a publication's releases
 runs newest first, so its first row is the latest release. Each checks the shape of what
 ESMIS answers today, never a value that changes with the next release.
@@ -18,16 +18,16 @@ what it says (sdk-core ADR-0020).
 Beyond page 0 and a good answer (https://github.com/xippios/sdk-usda-esmis/issues/31): each
 release list is walked from a ``since`` on its page 1, so that the walk keeps a release of a
 second page and ends by its own rule; an unknown release id, an unknown identifier and one
-carrying ``/`` are refused as the tasks say; and one older WASDE ``.txt`` is downloaded from
-its hashed path. The order of a publication's releases past page 1, by which
-``list_releases`` ends a walk from ``since``, is held offline on the recorded pages.
+carrying ``/`` are refused as the tasks say, and one with a space is found; and one older
+WASDE ``.txt`` is downloaded from its hashed path. The order of each list past the pages its
+walk reads here, by which the walk ends, is held offline on the recorded pages.
 
 The run sends about 19 requests, counted from the calls, a path read twice once: one each
 for the agencies, the publications' count, the search, the publication, WASDE's page 0, the
 catalog's page 0 and the October 2026 WASDE, two for the latest WASDE's file, two for
 WASDE's pages 1 and 2, two or three for the catalog's pages from 1 on, as many as the
-releases of two weeks before page 1's newest fill, three for the refusals and two for the
-older file.
+releases of two weeks before page 1's newest fill, three for the refusals, one for the
+identifier with a space and two for the older file.
 
 The two packaged tables are held against upstream so: the agency table by core's nightly
 comparison, which fetches it through ``api.agency_find_all`` and compares it by acronym
@@ -74,7 +74,9 @@ SEPTEMBER_2018_WASDE = 95560
 """A WASDE release from before ESMIS's migration, whose files lie under the hashed
 three-segment path (``docs/upstream/OBSERVED.md``, "``Release.files`` paths take two
 shapes")."""
-SLASHED = "Market and Trade Economics Division/FDS"
+SPACED = "Market and Trade Economics Division"
+"""An identifier with a space, beside ``PEO`` of the same publication."""
+SLASHED = f"{SPACED}/FDS"
 """An identifier carrying ``/``, beside ``FDS`` of the same publication."""
 
 
@@ -167,11 +169,16 @@ async def test_a_walk_of_a_publication_crosses_a_page_and_ends_by_since() -> Non
 
 
 async def test_list_recent_releases_live() -> None:
-    """Page 0 of every release: a full page, the highest id first, as the walk relies on."""
+    """Page 0 of every release: a full page, the latest catalogued first.
+
+    The ids fall over a page, and not from row to row, as releases of one day stand now and
+    then out of the order of their ids (``docs/upstream/OBSERVED.md``, "``/release/findAll``
+    lists the highest id first"), so the first and the last are compared alone.
+    """
     result = await tasks.list_recent_releases_async(page=0)
     assert len(result.data) == tasks.PAGE_SIZE
     ids = [int(release.id) for release in result.data]
-    assert ids == sorted(ids, reverse=True)
+    assert ids[0] > ids[-1]
     assert result.meta.endpoint == "esmis_api_release_findAll"
     assert result.meta.total is not None
     assert result.meta.total >= len(result.data)
@@ -182,10 +189,13 @@ async def test_a_walk_of_the_catalog_crosses_a_page_and_ends_by_its_rule() -> No
 
     The walk goes past page 1, whose newest release is dated ``since``, and its note names
     the page that ended it, the first whose newest is dated more than the tolerance before.
+    It is whole because page 1 lists no release dated further after page 0's newest than the
+    tolerance.
     """
     first = await tasks.list_recent_releases_async(page=0)
     second = await tasks.list_recent_releases_async(page=1)
     since = max(printed_date(release) for release in second.data)
+    assert since - max(printed_date(release) for release in first.data) <= tasks.ORDER_TOLERANCE
     kept = {r.id for r in [*first.data, *second.data] if printed_date(r) >= since}
     result = await tasks.list_recent_releases_async(since=since)
     ids = [release.id for release in result.data]
@@ -209,6 +219,11 @@ async def test_an_unknown_identifier_is_not_found_live() -> None:
 async def test_an_identifier_carrying_a_slash_is_refused_live() -> None:
     with pytest.raises(InvalidRequestError, match="does not accept an encoded slash"):
         await tasks.get_publication_async(SLASHED)
+
+
+async def test_an_identifier_with_a_space_is_found_live() -> None:
+    result = await tasks.get_publication_async(SPACED)
+    assert SPACED in result.data.identifier
 
 
 async def test_get_release_live() -> None:

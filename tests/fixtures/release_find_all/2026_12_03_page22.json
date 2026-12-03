@@ -1,0 +1,85 @@
+{
+  "recorded_at": "2026-12-03T09:31:35.921504Z",
+  "request": {
+    "body": null,
+    "body_base64": false,
+    "content_type": null,
+    "method": "GET",
+    "url": "https://esmis.nal.usda.gov/api/v1/release/findAll?page=22"
+  },
+  "response": {
+    "body": "{\"filters\":[],\"pager\":{\"current_page\":22,\"items_per_page\":25,\"total_pages\":61684,\"total_results\":1542077},\"results\":[{\"id\":\"795623\",\"files\":[\"https:\\/\\/esmis.nal.usda.gov\\/sites\\/default\\/release-files\\/qj72p715b\\/x920hz72c\\/k356c5266\\/AMS_1989.PDF\"],\"title\":\"Clay County Livestock Auction - Ashland, AL\",\"release_datetime\":\"2025-09-30T12:00:00+0000\",\"identifier\":[\"MG_LS140\",\"LSD_MARS_1989\",\"AMS_1989\"],\"agency_acronym\":\"AMS-LPS\",\"bibliographic_citation\":\"\",\"description\":\"\",\"equipment_software\":\"\",\"temporal_coverage\":\"\"},{\"id\":\"795626\",\"files\":[\"https:\\/\\/esmis.nal.usda.gov\\/sites\\/default\\/release-files\\/vx021j66k\\/d791vg404\\/f4754h55h\\/AMS_2060.PDF\"],\"title\":\"Athens Stockyard - Athens, TN\",\"release_datetime\":\"2025-09-30T12:00:00+0000\",\"identifier\":[\"LSD_MARS_2060\",\"NV_LS140\",\"AMS_2060\"],\"agency_acronym\":\"AMS\",\"bibliographic_citation\":\"\",\"description\":\"\",\"equipment_software\":\"\",\"temporal_coverage\":\"\"},{\"id\":\"795626\",\"files\":[\"https:\\/\\/esmis.nal.usda.gov\\/sites\\/default\\/release-files\\/vx021j66k\\/d791vg404\\/f4754h55h\\/AMS_2060.PDF\"],\"title\":\"Athens Stockyard - Athens, TN\",\"release_datetime\":\"2025-09-30T12:00:00+0000\",\"identifier\":[\"LSD_MARS_2060\",\"NV_LS140\",\"AMS_2060\"],\"agency_acronym\":\"AMS-LPS\",\"bibliographic_citation\":\"\",\"description\":\"\",\"equipment_software\":\"\",\"temporal_coverage\":\"\"},{\"id\":\"795629\",\"files\":[\"https:\\/\\/esmis.nal.usda.gov\\/sites\\/default\\/release-files\\/2v23vt38m\\/x059f843c\\/qb98pf07h\\/AMS_2092.PDF\"],\"title\":\"Cleveland County Agriculture \\u0026amp; Livestock Exchange - Shelby, NC\",\"release_datetime\":\"2025-09-30T12:00:00+0000\",\"identifier\":[\"LSD_MARS_2092\",\"RA_LS756\",\"AMS_2092\"],\"agency_acronym\":\"AMS\",\"bibliographic_citation\":\"\",\"description\":\"\",\"equipment_software\":\"\",\"temporal_coverage\":\"\"},{\"id\":\"795629\",\"files\":[\"https:\\/\\/esmis.nal.usda.gov\\/sites\\/default\\/release-files\\/2v23vt38m\\/x059f843c\\/qb98pf07h\\/AMS_2092.PDF\"],\"title\":\"Cleveland County Agriculture \\u0026amp; Livestock Exchange - Shelby, NC\",\"release_datetime\":\"2025-09-30T12:00:00+0000\",\"identifier\":[\"LSD_MARS_2092\",\"RA_LS756\",\"AMS_2092\"],\"agency_acronym\":\"AMS-LPS\",\"bibliographic_citation\":\"\",\"description\":\"\",\"equipment_software\":\"\",\"temporal_coverage\":\"\"},{\"id\":\"795627\",\"files\":[\"https:\\/\\/esmis.nal.usda.gov\\/sites\\/default\\/release-files\\/pg15c231r\\/sb399951x\\/41689j16p\\/AMS_1650.PDF\"],\"title\":\"Topeka Hay Auction - Topeka, IN\",\"release_datetime\":\"2025-09-30T12:00:00+0000\",\"identifier\":[\"AMS_1650\"],\"agency_acronym\":\"AMS\",\"bibliographic_citation\":\"\",\"description\":\"\",\"equipment_software\":\"\",\"temporal_coverage\":\"\"},{\"id\":\"795627\",\"files\":[\"https:\\/\\/esmis.nal.usda.gov\\/sites\\/default\\/release-files\\/pg15c231r\\/sb399951x\\/41689j16p\\/AMS_1650.PDF\"],\"title\":\"Topeka Hay Auction - Topeka, IN\",\"release_datetime\":\"2025-09-30T12:00:00+0000\",\"identifier\":[\"AMS_1650\"],\"agency_acronym\":\"AMS-LPS\",\"bibliographic_citation\":\"\",\"description\":\"\",\"equipment_software\":\"\",\"temporal_coverage\":\"\"},{\"id\":\"795622\",\"files\":[\"https:\\/\\/esmis.nal.usda.gov\\/sites\\/default\\/release-files\\/rn3011453\\/dv141t09d\\/nc582m488\\/AMS_1938.PDF\"],\"title\":\"Thomasville Stockyard - Thomasville, GA\",\"release_datetime\":\"2025-09-30T12:00:00+0000\",\"identifier\":[\"LSD_MARS_1938\",\"AMS_1938\",\"TV_LS151\"],\"agency_acronym\":\"AMS\",\"bibliographic_citation\":\"\",\"description\":\"\",\"equipment_software\":\"\",\"temporal_coverage\":\"\"},{\"id\":\"795622\",\"files\":[\"https:\\/\\/esmis.nal.usda.gov\\/sites\\/default\\/release-files\\/rn3011453\\/dv141t09d\\/nc582m488\\/AMS_1938.PDF\"],\"title\":\"Thomasville Stockyard - Thomasville, GA\",\"release_datetime\":\"2025-09-30T12:00:00+0000\",\"identifier\":[\"LSD_MARS_1938\",\"AMS_1938\",\"TV_LS151\"],\"agency_acronym\":\"AMS-LPS\",\"bibliographic_citation\":\"\",\"description\":\"\",\"equipment_software\":\"\",\"temporal_coverage\":\"\"},{\"id\":\"795631\",\"files\":[\"https:\\/\\/esmis.nal.usda.gov\\/sites\\/default\\/release-files\\/tx31qh73c\\/4b29d713v\\/1j92j8232\\/AMS_2104.PDF\"],\"title\":\"Winter Livestock Auction - Riverton, WY\",\"release_datetime\":\"2025-09-30T12:00:00+0000\",\"identifier\":[\"AMS_2104\",\"LSD_MARS_2104\",\"TO_LS751\"],\"agency_acronym\":\"AMS\",\"bibliographic_citation\":\"\",\"description\":\"\",\"equipment_software\":\"\",\"temporal_coverage\":\"\"},{\"id\":\"795631\",\"files\":[\"https:\\/\\/esmis.nal.usda.gov\\/sites\\/default\\/release-files\\/tx31qh73c\\/4b29d713v\\/1j92j8232\\/AMS_2104.PDF\"],\"title\":\"Winter Livestock Auction - Riverton, WY\",\"release_datetime\":\"2025-09-30T12:00:00+0000\",\"identifier\":[\"AMS_2104\",\"LSD_MARS_2104\",\"TO_LS751\"],\"agency_acronym\":\"AMS-LPS\",\"bibliographic_citation\":\"\",\"description\":\"\",\"equipment_software\":\"\",\"temporal_coverage\":\"\"},{\"id\":\"795621\",\"files\":[\"https:\\/\\/esmis.nal.usda.gov\\/sites\\/default\\/release-files\\/w95050457\\/5425nb248\\/08614n725\\/AMS_2052.PDF\"],\"title\":\"Arkansas Cattle Auction LLC - Searcy, AR\",\"release_datetime\":\"2025-09-30T12:00:00+0000\",\"identifier\":[\"LSD_MARS_2052\",\"LR_LS125\",\"AMS_2052\"],\"agency_acronym\":\"AMS\",\"bibliographic_citation\":\"\",\"description\":\"\",\"equipment_software\":\"\",\"temporal_coverage\":\"\"},{\"id\":\"795621\",\"files\":[\"https:\\/\\/esmis.nal.usda.gov\\/sites\\/default\\/release-files\\/w95050457\\/5425nb248\\/08614n725\\/AMS_2052.PDF\"],\"title\":\"Arkansas Cattle Auction LLC - Searcy, AR\",\"release_datetime\":\"2025-09-30T12:00:00+0000\",\"identifier\":[\"LSD_MARS_2052\",\"LR_LS125\",\"AMS_2052\"],\"agency_acronym\":\"AMS-LPS\",\"bibliographic_citation\":\"\",\"description\":\"\",\"equipment_software\":\"\",\"temporal_coverage\":\"\"},{\"id\":\"795625\",\"files\":[\"https:\\/\\/esmis.nal.usda.gov\\/sites\\/default\\/release-files\\/zw130x59j\\/79409z75p\\/3b593938v\\/AMS_3794.PDF\"],\"title\":\"Beaver Livestock Auction Feeder Cattle - Beaver, OK\",\"release_datetime\":\"2025-09-30T12:00:00+0000\",\"identifier\":[\"AMS_3794\"],\"agency_acronym\":\"AMS\",\"bibliographic_citation\":\"\",\"description\":\"\",\"equipment_software\":\"\",\"temporal_coverage\":\"\"},{\"id\":\"795625\",\"files\":[\"https:\\/\\/esmis.nal.usda.gov\\/sites\\/default\\/release-files\\/zw130x59j\\/79409z75p\\/3b593938v\\/AMS_3794.PDF\"],\"title\":\"Beaver Livestock Auction Feeder Cattle - Beaver, OK\",\"release_datetime\":\"2025-09-30T12:00:00+0000\",\"identifier\":[\"AMS_3794\"],\"agency_acronym\":\"AMS-LPS\",\"bibliographic_citation\":\"\",\"description\":\"\",\"equipment_software\":\"\",\"temporal_coverage\":\"\"},{\"id\":\"795628\",\"files\":[\"https:\\/\\/esmis.nal.usda.gov\\/sites\\/default\\/release-files\\/jh343s30f\\/9z9050817\\/x346g4670\\/AMS_2211.PDF\"],\"title\":\"Mid-Kentucky Livestock Market - Upton, KY\",\"release_datetime\":\"2025-09-30T12:00:00+0000\",\"identifier\":[\"AMS_2211\"],\"agency_acronym\":\"AMS\",\"bibliographic_citation\":\"\",\"description\":\"\",\"equipment_software\":\"\",\"temporal_coverage\":\"\"},{\"id\":\"795628\",\"files\":[\"https:\\/\\/esmis.nal.usda.gov\\/sites\\/default\\/release-files\\/jh343s30f\\/9z9050817\\/x346g4670\\/AMS_2211.PDF\"],\"title\":\"Mid-Kentucky Livestock Market - Upton, KY\",\"release_datetime\":\"2025-09-30T12:00:00+0000\",\"identifier\":[\"AMS_2211\"],\"agency_acronym\":\"AMS-LPS\",\"bibliographic_citation\":\"\",\"description\":\"\",\"equipment_software\":\"\",\"temporal_coverage\":\"\"},{\"id\":\"795620\",\"files\":[\"https:\\/\\/esmis.nal.usda.gov\\/sites\\/default\\/release-files\\/6q182k16m\\/1g05hc529\\/d217sp38n\\/AMS_1934.PDF\"],\"title\":\"Dixie Livestock - Oak Park, GA\",\"release_datetime\":\"2025-09-30T12:00:00+0000\",\"identifier\":[\"TV_LS147\",\"LSD_MARS_1934\",\"AMS_1934\"],\"agency_acronym\":\"AMS\",\"bibliographic_citation\":\"\",\"description\":\"\",\"equipment_software\":\"\",\"temporal_coverage\":\"\"},{\"id\":\"795620\",\"files\":[\"https:\\/\\/esmis.nal.usda.gov\\/sites\\/default\\/release-files\\/6q182k16m\\/1g05hc529\\/d217sp38n\\/AMS_1934.PDF\"],\"title\":\"Dixie Livestock - Oak Park, GA\",\"release_datetime\":\"2025-09-30T12:00:00+0000\",\"identifier\":[\"TV_LS147\",\"LSD_MARS_1934\",\"AMS_1934\"],\"agency_acronym\":\"AMS-LPS\",\"bibliographic_citation\":\"\",\"description\":\"\",\"equipment_software\":\"\",\"temporal_coverage\":\"\"},{\"id\":\"795619\",\"files\":[\"https:\\/\\/esmis.nal.usda.gov\\/sites\\/default\\/release-files\\/qb98mf48d\\/vt152j149\\/sj13c337k\\/AMS_2118.PDF\"],\"title\":\"Tylertown Stockyard - Tylertown, MS\",\"release_datetime\":\"2025-09-30T12:00:00+0000\",\"identifier\":[\"JK_LS148\",\"LSD_MARS_2118\",\"AMS_2118\"],\"agency_acronym\":\"AMS\",\"bibliographic_citation\":\"\",\"description\":\"\",\"equipment_software\":\"\",\"temporal_coverage\":\"\"},{\"id\":\"795619\",\"files\":[\"https:\\/\\/esmis.nal.usda.gov\\/sites\\/default\\/release-files\\/qb98mf48d\\/vt152j149\\/sj13c337k\\/AMS_2118.PDF\"],\"title\":\"Tylertown Stockyard - Tylertown, MS\",\"release_datetime\":\"2025-09-30T12:00:00+0000\",\"identifier\":[\"JK_LS148\",\"LSD_MARS_2118\",\"AMS_2118\"],\"agency_acronym\":\"AMS-LPS\",\"bibliographic_citation\":\"\",\"description\":\"\",\"equipment_software\":\"\",\"temporal_coverage\":\"\"},{\"id\":\"795617\",\"files\":[\"https:\\/\\/esmis.nal.usda.gov\\/sites\\/default\\/release-files\\/tt44pr348\\/1v53mw935\\/nv937210k\\/AMS_2080.PDF\"],\"title\":\"Pulaski Stockyard - Pulaski, TN\",\"release_datetime\":\"2025-09-30T12:00:00+0000\",\"identifier\":[\"NV_LS190\",\"LSD_MARS_2080\",\"AMS_2080\"],\"agency_acronym\":\"AMS\",\"bibliographic_citation\":\"\",\"description\":\"\",\"equipment_software\":\"\",\"temporal_coverage\":\"\"},{\"id\":\"795617\",\"files\":[\"https:\\/\\/esmis.nal.usda.gov\\/sites\\/default\\/release-files\\/tt44pr348\\/1v53mw935\\/nv937210k\\/AMS_2080.PDF\"],\"title\":\"Pulaski Stockyard - Pulaski, TN\",\"release_datetime\":\"2025-09-30T12:00:00+0000\",\"identifier\":[\"NV_LS190\",\"LSD_MARS_2080\",\"AMS_2080\"],\"agency_acronym\":\"AMS-LPS\",\"bibliographic_citation\":\"\",\"description\":\"\",\"equipment_software\":\"\",\"temporal_coverage\":\"\"},{\"id\":\"795616\",\"files\":[\"https:\\/\\/esmis.nal.usda.gov\\/sites\\/default\\/release-files\\/d217qp524\\/1831fk896\\/bn99c656t\\/AMS_1937.PDF\"],\"title\":\"Pulaski County Stockyard - Hawkinsville, GA\",\"release_datetime\":\"2025-09-30T12:00:00+0000\",\"identifier\":[\"LSD_MARS_1937\",\"AMS_1937\",\"TV_LS150\"],\"agency_acronym\":\"AMS\",\"bibliographic_citation\":\"\",\"description\":\"\",\"equipment_software\":\"\",\"temporal_coverage\":\"\"},{\"id\":\"795616\",\"files\":[\"https:\\/\\/esmis.nal.usda.gov\\/sites\\/default\\/release-files\\/d217qp524\\/1831fk896\\/bn99c656t\\/AMS_1937.PDF\"],\"title\":\"Pulaski County Stockyard - Hawkinsville, GA\",\"release_datetime\":\"2025-09-30T12:00:00+0000\",\"identifier\":[\"LSD_MARS_1937\",\"AMS_1937\",\"TV_LS150\"],\"agency_acronym\":\"AMS-LPS\",\"bibliographic_citation\":\"\",\"description\":\"\",\"equipment_software\":\"\",\"temporal_coverage\":\"\"}],\"sorters\":[],\"system\":{\"page_key\":\"page\"}}",
+    "body_base64": false,
+    "headers": [
+      [
+        "date",
+        "Thu, 03 Dec 2026 09:31:35 GMT"
+      ],
+      [
+        "content-type",
+        "application/json"
+      ],
+      [
+        "server",
+        "Apache"
+      ],
+      [
+        "cache-control",
+        "max-age=3600, public"
+      ],
+      [
+        "x-drupal-dynamic-cache",
+        "MISS"
+      ],
+      [
+        "content-language",
+        "en"
+      ],
+      [
+        "x-content-type-options",
+        "nosniff"
+      ],
+      [
+        "x-frame-options",
+        "SAMEORIGIN"
+      ],
+      [
+        "expires",
+        "Sun, 19 Nov 1978 05:00:00 GMT"
+      ],
+      [
+        "vary",
+        "Cookie"
+      ],
+      [
+        "x-generator",
+        "Drupal 11 (https://www.drupal.org)"
+      ],
+      [
+        "x-drupal-cache",
+        "MISS"
+      ],
+      [
+        "x-backend-server",
+        "1"
+      ],
+      [
+        "last-modified",
+        "Thu, 03 Dec 2026 09:31:33 GMT"
+      ],
+      [
+        "etag",
+        "\"1796290293\""
+      ],
+      [
+        "content-security-policy",
+        "default-src 'self'; child-src 'self' https://platform.twitter.com https://youtube.com; connect-src 'self' https://dap.digitalgov.gov https://*.google.com https://*.googletagmanager.com https://*.google-analytics.com https://orcid.org/userStatus.json https://search.usa.gov https://translate.googleapis.com https://usda.libanswers.com; font-src 'self' data: https://cdn.knightlab.com https://fonts.gstatic.com; frame-src 'self' https://*.twitter.com https://usda.libanswers.com https://player.vimeo.com https://*.youtube.com; img-src 'self' data: https://cdn.knightlab.com https://feed.informer.com https://fonts.gstatic.com https://*.googletagmanager.com https://*.google-analytics.com https://*.nal.usda.gov https://orcid.org https://info.orcid.org https://www.ssa.gov/accessibility/andi/ https://*.twitter.com https://*.usa.gov https://validator.swagger.io https://*.ytimg.com; script-src 'self' https://ajax.googleapis.com https://cdn.knightlab.com https://dap.digitalgov.gov https://feed.informer.com https://*.googletagmanager.com https://*.libanswers.com https://www.nal.usda.gov https://platform.twitter.com https://search.usa.gov https://www.youtube.com; script-src-elem 'self' 'unsafe-inline' https://ajax.googleapis.com https://cdn.knightlab.com https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.12/ https://cdnjs.cloudflare.com/ajax/libs/select2/4.0.13/ https://dap.digitalgov.gov https://feed.informer.com https://*.libanswers.com https://www.nal.usda.gov https://search.usa.gov https://*.twitter.com https://unpkg.com/chart.js@4.4.0/ https://unpkg.com/chartjs-adapter-date-fns@3.0.0/ https://unpkg.com/chartjs-plugin-datalabels@2.0.0/ https://*.vimeo.com https://www.googletagmanager.com https://www.youtube.com https://www.ssa.gov/accessibility/andi/; style-src 'self' 'unsafe-inline' https://cdn.knightlab.com https://fonts.googleapis.com https://search.usa.gov; style-src-elem 'self' 'unsafe-inline' https://cdn.knightlab.com https://static-assets-us.libanswers.com https://search.usa.gov https://www.ssa.gov;"
+      ],
+      [
+        "strict-transport-security",
+        "max-age=31536000; includeSubDomains; preload"
+      ]
+    ],
+    "status": 200
+  }
+}
