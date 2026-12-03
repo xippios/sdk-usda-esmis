@@ -47,7 +47,8 @@ uv run xippios-usda-esmis-mcp   # stdio; add --http for streamable HTTP
 `.github/workflows/live.yml` runs the live tests nightly at 01:27 UTC, a time derived from
 the slug, and on demand; a pull request never runs them.
 Its `uv run pytest -m live --tb=short --assert=plain` step reads no secret: the API needs no
-key.
+key. The run sends 26 or 27 requests, at most 108 attempts with the client's four, as the
+docstring of `tests/test_live.py` counts them from its calls.
 Every live run takes `--tb=short --assert=plain`, since the log of `live.yml` is public:
 the first keeps a failing test's frame arguments out of it, a raw upstream payload among
 them, and the second the values a failed `assert` compares. A live test asserts on shapes
@@ -94,38 +95,48 @@ where it changes them.
   upstream's count, the value for `meta.total` (sdk-core ADR-0034).
   `PublicationResults.pager` takes the `"pager": []` of a search without a query as `()`
   ("`/publication/search` without a query").
-- **Order.** `list_recent_releases` walks `/release/findAll` in its id order and takes the
-  largest gap between that order and the dates on the two recorded pages, 14 days, as its
-  tolerance (`tasks.ORDER_TOLERANCE`), and it refuses a walk from a `since` before
-  2025-09-12, ESMIS's migration, below which the ids do not follow the dates
-  (`tasks.CATALOG_ORDER_SINCE`; "`/release/findAll` lists the highest id first"). The order
-  beyond the two pages is read from the WASDE recordings, as that note says, and the live
-  test checks the id order of page 0 nightly. `list_releases` relies on a publication's
-  releases coming newest first page by page ("A publication's releases come newest first
-  page by page"): no page lists a release dated after the newest of a page before it. So
-  its walk from `since` ends after the first page whose newest release is dated before
-  `since`, and the first row of its `page=0` is the latest release, as its docstring
-  says. The live test `test_page_zero_of_a_publication_is_newest_first` checks page 0's
-  order nightly, and
-  `test_no_recorded_page_lists_a_release_after_the_newest_of_a_page_before_it` the order
-  across pages offline, on WASDE's recorded pages 0 to 7; a nightly check of pages 1 to 4
-  would add four requests to the live run.
+- **Order.** `list_recent_releases` walks `/release/findAll` in its id order and ends after
+  the first page whose newest release is dated more than `tasks.ORDER_TOLERANCE`, 14 days,
+  before `since`: the largest gap between that order and the dates on the two pages first
+  recorded. The 24 pages that one walk reads, read on one day, held no release dated after
+  the newest of a page before it, so the 14 days stay as a margin
+  (`test_no_recorded_page_of_the_catalog_lists_a_release_past_the_tolerance`, on the
+  recorded pages 0 to 7, 22 and 23). It refuses a walk from a `since` before 2025-09-12,
+  ESMIS's migration, below which the ids do not follow the dates
+  (`tasks.CATALOG_ORDER_SINCE`; "`/release/findAll` lists the highest id first"), and the
+  live run walks the catalog across its page 1 to the page that ends the walk.
+  `list_releases` relies on a publication's releases coming newest first page by page ("A
+  publication's releases come newest first page by page"): no page lists a release dated
+  after the newest of a page before it. So its walk from `since` ends after the first page
+  whose newest release is dated before `since`, and the first row of its `page=0` is the
+  latest release, as its docstring says. The live run checks page 0's order
+  (`test_page_zero_of_a_publication_is_newest_first`) and the order over WASDE's pages 0
+  to 4 (`test_no_page_of_a_publication_lists_a_release_after_the_newest_of_one_before`),
+  and `test_no_recorded_page_lists_a_release_after_the_newest_of_a_page_before_it` holds it
+  offline on WASDE's recorded pages 0 to 7.
 - **Enumerations.** `status`, `subscribable` and `resource_type` of `Publication` are
   `StrEnum`s written by hand in `models.py`, which
   `test_the_enumerations_written_by_hand_follow_the_document` holds against the
   document's `enum`; `frequency` stays `str` ("`frequency` outside its enumeration").
 - **Absence and refusals** (`_client.classify`, "Absence answers differ per lookup"). An
-  unknown id's HTTP 404 is `NotFoundError`; the empty answer to an unknown name the
-  wrappers return as such. `get_publication` raises `NotFoundError` for an identifier
-  ESMIS does not know, and `InvalidRequestError` for one that two publications share,
-  naming both ids and `search_publications` ("An identifier that two publications share
-  answers both"); `get_release` raises through `classify`; and `list_releases`, a list
-  task, returns the empty list with `meta.total` 0 and a note that names
-  `search_publications`. The web server's HTML 404 for a path with `%2F` is
-  `InvalidRequestError`, whose message names `list_publications`, since every publication
-  but 654 has an identifier without a `/` ("An identifier carrying `/` cannot be looked
-  up"); the README's `## Scope` names the lookup by publication id that would reach 654
-  (https://github.com/xippios/sdk-usda-esmis/issues/22).
+  unknown number's HTTP 404 is `NotFoundError`, from `get_release`, from `get_publication`
+  and `get_agency` by number, and from `list_releases` by `publication_id`, since ESMIS
+  refuses the publication; the empty answer to an unknown name the wrappers return as
+  such. `get_publication` raises `NotFoundError` for an identifier ESMIS does not know, and
+  `InvalidRequestError` for one that two publications share, naming both numbers and
+  `publication_id` ("An identifier that two publications share answers both"); and
+  `list_releases`, a list task, returns the empty list for an identifier ESMIS does not know,
+  with `meta.total` 0 and a note that names `search_publications`. An acronym that the
+  packaged agency table lacks is refused before any request with `UnknownCode` by
+  `get_agency`, `list_publications` and `list_publication_details`, since ESMIS answers it
+  with an empty list, and one that the table holds and ESMIS answers with nothing is
+  `get_agency`'s `NotFoundError`. The web server's HTML 404 for a path with `%2F` is
+  `InvalidRequestError`, whose message names `publication_id`, which opens every
+  publication, 654 among them, whose one identifier holds a `/` ("An identifier carrying
+  `/` cannot be looked up"), and `list_publications`, which lists the numbers. A task of two
+  keys refuses none or both before any request (`tasks._key`), and so a first argument that
+  is no text, as a number by position is, and a number given as a text that is no number
+  (`tasks._number`).
 - **Release times** ("The zone label of release times"). As
   https://github.com/xippios/sdk-usda-esmis/pull/5 decided, `Release.release_datetime`
   keeps the time as printed, an aware datetime at `+00:00`, and
@@ -134,18 +145,28 @@ where it changes them.
   with the offset dropped (`.replace(tzinfo=None)`, the printed wall-clock time, never
   converted) and `published_at_naive=True` (sdk-core ADR-0041, decision 2); the list tasks
   leave it empty. `meta.vintage` is the release id.
-- **Tasks.** Eight, `tasks.__all__`. `xippios-usda-wasde` 0.2.0 calls three tasks of
-  0.3.0, `list_releases` and `download_release_file`, which stay, and
-  `get_latest_release`, which 0.4.0 removed with the tasks that pick the latest release
-  (sdk-core ADR-0060, decision 8), and reads `Release.release_files()` and `ReleaseFile`
-  (sdk-core ADR-0021); a change of what it calls or reads breaks it. What identifies a
-  record is positional, in the order of upstream's path, and every other argument is
-  keyword-only (https://github.com/xippios/sdk-usda-esr/issues/60, part 1):
-  `list_publications(*, search=None, agency_acronym=None)`,
-  `search_publications(query, *, page=None)`, `get_publication(publication_identifier)`,
-  `list_releases(publication_identifier, *, since=None, until=None, page=None)`,
-  `list_recent_releases(*, since=None, until=None, page=None)`, `get_release(release_id)`
-  and `download_release_file(release_id, *, dest, format=None, name=None)`. A paged task
+- **Tasks.** Ten, `tasks.__all__`. `xippios-usda-wasde` 0.3.0 calls
+  `list_releases_async("wasde", since=..., until=...)` and
+  `list_releases_async("wasde", page=0)`, whose row 0 it takes for the latest release, and
+  `download_release_file_async(int(release.id), format=..., dest=...)`, its scripts
+  `get_release_async` and `name=` too; it reads `WALK_PAGES`, `Release`,
+  `Release.release_files()` and `ReleaseFile` (sdk-core ADR-0021) and the `meta.endpoint`
+  `esmis_api_release_findByIdentifier`, and matches the opening words of core's refusal of a
+  walk, `the walk needs more than`, as text; a change of what it calls or reads breaks it.
+  What identifies a record is positional, in the order of upstream's path, and every other
+  argument is keyword-only (https://github.com/xippios/sdk-usda-esr/issues/60, part 1), a
+  number in place of an identifier or an acronym among them
+  (https://github.com/xippios/sdk-usda-esmis/issues/88): `list_agencies()`,
+  `get_agency(agency_acronym=None, *, agency_id=None)`,
+  `list_publications(*, search=None, agency_acronym=None, status=None, frequency=None,
+  resource_type=None)`, `list_publication_details(*, agency_acronym=None, page=None)`,
+  `search_publications(query, *, page=None)`,
+  `get_publication(publication_identifier=None, *, publication_id=None)`,
+  `list_releases(publication_identifier=None, *, publication_id=None, since=None,
+  until=None, page=None)`, `list_recent_releases(*, since=None, until=None, page=None)`,
+  `get_release(release_id)` and `download_release_file(release_id, *, dest, format=None,
+  name=None)`. `release_id`, `publication_id` and `agency_id` are `int | str`, so a record's
+  `id` goes in as it came out, and `meta.request` holds the number. A paged task
   given `page` returns that page; without it, core's `fetch_pages` walks the pages from 0
   (`page = offset // 25`) under one bound, `tasks.WALK_PAGES`, 24 pages, for Python and
   MCP alike (sdk-core ADR-0034, amendment 2026-11-24;
@@ -156,8 +177,9 @@ where it changes them.
   `tasks._newest_before` (Order, above); the stop rule is passed only where `since` is
   given. A walk that needs more than 24 pages is refused with core's
   `InvalidRequestError`, naming the count, the bound and `page`: after its first request
-  where upstream's count shows it, as for `list_releases("wasde")` without `since`, and
-  `list_recent_releases` without `since`, or with `until` alone, and after its 24th where
+  where upstream's count shows it, as for `list_releases("wasde")` without `since`,
+  `list_recent_releases` without `since`, or with `until` alone, and
+  `list_publication_details` of every publication or of AMS, and after its 24th where
   a walk from `since` reaches no page that ends it within them. Each walk drops a release
   or a publication that two pages list, and refuses a page whose `pager.items_per_page`
   is not 25 (https://github.com/xippios/sdk-usda-esmis/issues/27), and
@@ -179,11 +201,12 @@ where it changes them.
   file that `download_release_file` streams is never kept. Most of ESMIS's own answers
   allow a cache an hour ("Answers carry ESMIS's own cache headers").
 - **The caps.** Every tool keeps the default cap (200 rows or 64 KB); `MCP_CAPS` gives
-  four tools a note of their own that names their parameters for seeing the rest
-  (sdk-core ADR-0038, conventions §8): `list_publications` (next item), and the three the
+  five tools a note of their own that names their parameters for seeing the rest
+  (sdk-core ADR-0038, conventions §8): `list_publications` (next item), and the four the
   default can cut when called without `page`, `list_releases` (its note names `since`,
-  `until` and `page`), `list_recent_releases` (the same) and a broad `search_publications`
-  (its note names `page`), at the sizes the comment above `MCP_CAPS` measures. The notes
+  `until` and `page`), `list_recent_releases` (the same), a broad `search_publications` and
+  an agency's `list_publication_details` (each note names `page`), at the sizes the comment
+  above `MCP_CAPS` measures. The notes
   carry the cap, so the task docstrings, which are the tool descriptions, never state it
   (sdk-core's handover, "Adopting core 0.3.0",
   https://github.com/xippios/sdk-core/blob/v0.4.1/docs/handover.md), and each description
@@ -197,15 +220,19 @@ where it changes them.
   without a request, `meta` from `PackagedList.meta` (`retrieved_at` the table's
   `fetched`, `endpoint` `esmis_api_publication_findAll`, sdk-core ADR-0041), and refuses
   an `agency_acronym` the agency table lacks by core's `check` on `params.AGENCIES`, the
-  agency table's acronyms and titles declared once, with `UnknownCode`; `list_agencies`
-  stays live. Every answer that holds a release or a publication names its agencies by
+  agency table's acronyms and titles declared once, with `UnknownCode`, as `get_agency`
+  and `list_publication_details` do, and a `status`, `frequency` or `resource_type` that
+  its column never holds by core's `check` on `params.publication_column(column)`, the
+  column's values declared once on first use, with `UnknownCode` naming every value the
+  column holds (https://github.com/xippios/sdk-usda-esmis/issues/41); `list_agencies` and
+  `list_publication_details` stay live. Every answer that holds a release or a publication names its agencies by
   `params.AGENCIES` in `meta.names`, through the models' `NamedBy` (sdk-core ADR-0067),
   and `list_publications` names the acronym asked for too, also where no row matches. As
   https://github.com/xippios/sdk-usda-esmis/pull/6 decided, its MCP tool keeps the default
   cap, 200 rows or 64 KB, and is never served the whole table at once; the cap is paged
   (sdk-core ADR-0061, decision 9), since a second run answers from the package and costs
-  upstream nothing, so its note names the `offset` that reads the rest, beside `search` and
-  `agency_acronym`. No enum is generated from the tables: the package holds no
+  upstream nothing, so its note names the `offset` that reads the rest, beside its five
+  filters. No enum is generated from the tables: the package holds no
   `enums.py`, the document's enums are hand-written in `models.py`, and
   `params.PACKAGED_LISTS` names the two tables, which `scripts/refresh_reference.py`
   declares in its one `LISTS` on core's frame, each a finished `PackagedList` with its
@@ -239,10 +266,11 @@ where it changes them.
   https://github.com/xippios/sdk-usda-esmis/pull/10). A release's files are
   `Release.release_files()`, `ReleaseFile.from_url` on each URL, in upstream order: the
   reading a dependent calls rather than copies (sdk-core ADR-0021); `get_release` answers
-  their URLs, and no task lists them beside it. The download budget: one small file, the
-  current WASDE `.txt` (about 120 KB), for the fixture
-  (`download_release_file/wasde1026_txt.json`, recorded whole) and for the nightly live
-  test, which writes it to a temporary directory.
+  their URLs, and no task lists them beside it. The download budget: one small file for
+  the fixture, the WASDE `.txt` of October 2026 (about 120 KB,
+  `download_release_file/wasde1026_txt.json`, recorded whole), and two for the nightly run,
+  the current WASDE `.txt` and that of release 95560 of September 2018 under the hashed
+  path ("`Release.files` paths take two shapes"), each written to a temporary directory.
 - **Core.** The package depends on `xippios-core` 0.5.0 from PyPI (`core_version`
   0.5.0, `~=0.5.0`; template v0.5.0), which carries `get_answer` and its `Answer`, the
   one reader of JSON (sdk-core ADR-0037), the walk `fetch_pages` (ADR-0034), the response
