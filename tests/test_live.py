@@ -11,9 +11,9 @@ runs newest first, so its first row is the latest release. Each checks the shape
 ESMIS answers today, never a value that changes with the next release.
 ``list_publications`` sends nothing: its test compares the packaged table's size with
 upstream's count today, read from page 0 of ``esmis_api_publication_findAll``. The download
-fetches the current WASDE ``.txt`` alone, named by ``name=`` from the latest release, row 0
-of ``list_releases``'s page 0, into a temporary directory, and checks the file's size, never
-what it says (sdk-core ADR-0020).
+fetches the current WASDE ``.txt``, named by ``name=`` from the latest release, row 0 of
+``list_releases``'s page 0, into a temporary directory, and checks the file's size and content
+type, never what it says (sdk-core ADR-0020).
 
 Beyond page 0 and a good answer (https://github.com/xippios/sdk-usda-esmis/issues/31): each
 release list is walked from a ``since`` on its page 1, so that the walk keeps a release of a
@@ -189,8 +189,8 @@ async def test_a_walk_of_the_catalog_crosses_a_page_and_ends_by_its_rule() -> No
 
     The walk goes past page 1, whose newest release is dated ``since``, and its note names
     the page that ended it, the first whose newest is dated more than the tolerance before.
-    It is whole because page 1 lists no release dated further after page 0's newest than the
-    tolerance.
+    The walk relies on the order of the pages, checked here on the first two: page 1 lists no
+    release dated further after page 0's newest than the tolerance.
     """
     first = await tasks.list_recent_releases_async(page=0)
     second = await tasks.list_recent_releases_async(page=1)
@@ -241,7 +241,7 @@ async def test_get_release_live() -> None:
 
 
 async def test_download_release_file_live(tmp_path: Path) -> None:
-    """The current WASDE ``.txt``, the nightly budget's one file, into a temporary directory.
+    """The current WASDE ``.txt``, into a temporary directory.
 
     The latest release is row 0 of ``list_releases``'s page 0; the file is chosen by
     ``name`` and ``format`` from its own file list, which ``Release.release_files()`` reads
@@ -259,7 +259,7 @@ async def test_download_release_file_live(tmp_path: Path) -> None:
     )
     assert result.data.path == dest
     assert result.data.bytes == dest.stat().st_size > 0
-    assert (result.data.content_type or "").startswith("text/")
+    assert (result.data.content_type or "").startswith("text/plain")
     assert result.meta.endpoint == txt.name
     assert result.meta.request["url"] == txt.url
     assert result.meta.request["name"] == txt.name
@@ -268,11 +268,16 @@ async def test_download_release_file_live(tmp_path: Path) -> None:
 
 
 async def test_a_download_under_the_hashed_path_live(tmp_path: Path) -> None:
-    """An older release's ``.txt``, whose URL is the hashed path, comes whole and directly."""
+    """An older release's ``.txt``, whose URL is the hashed path, comes as a text file.
+
+    Its type is taken to be the one recorded for a recent ``.txt``, ``text/plain``
+    (``download_release_file/wasde1026_txt.json``); an HTML page in the file's place, at
+    HTTP 200 too, fails the test.
+    """
     dest = tmp_path / "wasde.txt"
     result = await tasks.download_release_file_async(SEPTEMBER_2018_WASDE, dest=dest, format="txt")
     hashed = rf"{re.escape(BASE_URL)}/sites/default/release-files/\w+/\w+/\w+/[^/]+\.txt"
     assert re.fullmatch(hashed, str(result.meta.request["url"]))
     assert result.data.bytes == dest.stat().st_size > 0
-    assert (result.data.content_type or "").startswith("text/")
+    assert (result.data.content_type or "").startswith("text/plain")
     assert result.meta.vintage == str(SEPTEMBER_2018_WASDE)
