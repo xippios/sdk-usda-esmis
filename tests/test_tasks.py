@@ -425,6 +425,21 @@ def test_list_publications_by_agency_acronym(acronym: str, count: int) -> None:
     assert result.meta.request == {"agency_acronym": acronym}
 
 
+def test_the_agency_counts_the_readme_quotes_are_the_packaged_table_s() -> None:
+    """The README quotes AMS's, NASS's and ERS's counts as the packaged table holds them, since
+    ``esmis_api_publication_findByAgency`` is recorded for WAOB alone: 2,007 of the 2,008 rows
+    that list AMS list one of its programs beside it, so ESMIS's count of AMS may differ.
+    """
+    ams = tasks.list_publications(agency_acronym="AMS").data
+    beside = [row for row in ams if any(a.startswith("AMS-") for a in row.agency_acronym or [])]
+    assert (len(ams), len(beside)) == (2008, 2007)
+    counts = {a: len(tasks.list_publications(agency_acronym=a).data) for a in ("NASS", "ERS")}
+    assert counts == {"NASS": 371, "ERS": 121}
+    readme = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
+    assert "counts 2,008 publications for AMS, 371 for NASS and 121 for ERS" in readme
+    assert "2,007 of the 2,008 rows that list AMS list it beside one of its programs" in readme
+
+
 @pytest.mark.parametrize("search", [None, "xippios-matches-nothing"])
 def test_list_publications_names_the_acronym_asked_for(search: str | None) -> None:
     """``meta.names`` names the agency asked for, by its title, also where no row matches."""
