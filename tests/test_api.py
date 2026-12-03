@@ -84,7 +84,12 @@ WASDE_RELEASE = Release(
 
 
 def recorded_body(endpoint: str, case: str) -> object:
-    """A recorded answer's body, decoded as upstream sent it."""
+    """A recorded answer's body, decoded as upstream sent it.
+
+    The decoded body is an input of the test, not an answer from ESMIS. No route serves it
+    and no ``classify`` reads it: a test compares it or hands it straight to core's ``parse``
+    (conventions §10; sdk-core ADR-0064, decision 3).
+    """
     return json.loads(load_fixture(FIXTURES / endpoint / f"{case}.json").response.content)
 
 

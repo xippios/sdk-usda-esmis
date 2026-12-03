@@ -43,7 +43,12 @@ script = load_script()
 
 
 def recorded_page() -> PublicationResults:
-    """Page 0 of ``publication_find_all`` as recorded on 2026-10-27, parsed."""
+    """Page 0 of ``publication_find_all`` as recorded on 2026-10-27, parsed.
+
+    The parsed page is an input of the test, not an answer from ESMIS: the recorded body goes
+    straight to the model's parser, and no route serves it and no ``classify`` reads it
+    (conventions §10; sdk-core ADR-0064, decision 3).
+    """
     body = load_fixture(FIXTURES / "publication_find_all" / "page0.json").response.content
     return PublicationResults.model_validate_json(body)
 
