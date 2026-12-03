@@ -27,7 +27,9 @@ What every task follows:
   (https://github.com/xippios/sdk-usda-esmis/issues/88). Each takes exactly one of its two and
   refuses none or both before any request (``_key``). A number goes in as the integer or as the
   text that a record's ``id`` prints, and a text that is no number is refused before any
-  request (``_number``).
+  request (``_number``). ``publication_identifier`` keeps 0.4.0's type, ``str`` alone, so the
+  MCP layer hands every text on as the identifier, ``"null"`` and ``"[1]"`` among them
+  (``_NOT_GIVEN``), and a tool reads a ``null`` there as the key left out (``_TextKey``).
 - The packaged answer: ``list_publications`` answers from ``reference/publication.json``,
   the table ``scripts/refresh_reference.py`` wrote from every page of
   ``esmis_api_publication_findAll``, and checks its ``agency_acronym`` against
@@ -76,10 +78,10 @@ What every task follows:
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime, timedelta
 from os import PathLike
-from typing import cast
+from typing import Annotated, cast
 from urllib.parse import quote
 
-from pydantic import TypeAdapter, ValidationError
+from pydantic import TypeAdapter, ValidationError, ValidatorFunctionWrapHandler, WrapValidator
 from xippios.core import (
     Answer,
     Downloaded,
@@ -252,6 +254,33 @@ SEARCH_BY_KEYWORD = (
 _INTEGER = TypeAdapter(int)
 """How a text is read as a number: by pydantic, as the tools and the routes of 0.4.0 did, whose
 ``release_id`` was an ``int``, so that every text they took is taken still."""
+
+_NOT_GIVEN = cast(str, None)
+"""The default of ``publication_identifier``: ``None``, which ``_key`` reads as not given, under
+the type ``str``.
+
+The MCP layer reads a text argument as JSON first unless its type is ``str`` alone, so under
+``str | None`` the text ``"null"`` would reach the task as no identifier and ``"[1]"`` as no text,
+where 0.4.0, whose argument was a ``str``, sent each as the identifier
+(https://github.com/xippios/sdk-usda-esmis/issues/103). The empty text stays an identifier, as it
+was in 0.4.0, so no text can stand for a key left out."""
+
+
+def _null_left_out(value: object, handler: ValidatorFunctionWrapHandler) -> object:
+    """A ``null`` for ``publication_identifier`` read as the key left out, ``_NOT_GIVEN``.
+
+    Every other value goes on to the check of a text.
+    """
+    return _NOT_GIVEN if value is None else handler(value)
+
+
+_TextKey = Annotated[str, WrapValidator(_null_left_out)]
+"""The type of ``publication_identifier``: ``str`` alone where the MCP layer reads it, so every
+text stays a text (``_NOT_GIVEN``), and a ``null`` the key left out, as a client writes a key it
+does not use beside ``publication_id`` (https://github.com/xippios/sdk-usda-esmis/pull/104,
+finding 1). The validator rides in the metadata, which the MCP layer's check of the annotation
+passes over; an alias by assignment, never a ``type`` statement, whose alias it would read in place
+of ``str``."""
 
 type _Page[T] = tuple[Sequence[T], int | None]
 """One page for ``fetch_pages``: its items and upstream's count of the whole list."""
@@ -787,7 +816,7 @@ async def search_publications_async(
 
 
 async def get_publication_async(
-    publication_identifier: str | None = None, *, publication_id: int | str | None = None
+    publication_identifier: _TextKey = _NOT_GIVEN, *, publication_id: int | str | None = None
 ) -> Result[Publication]:
     """One publication (report series) by an identifier or its number, with its coming releases.
 
@@ -837,7 +866,7 @@ async def get_publication_async(
 
 
 async def list_releases_async(
-    publication_identifier: str | None = None,
+    publication_identifier: _TextKey = _NOT_GIVEN,
     *,
     publication_id: int | str | None = None,
     since: date | None = None,

@@ -47,7 +47,7 @@ uv run xippios-usda-esmis-mcp   # stdio; add --http for streamable HTTP
 `.github/workflows/live.yml` runs the live tests nightly at 01:27 UTC, a time derived from
 the slug, and on demand; a pull request never runs them.
 Its `uv run pytest -m live --tb=short --assert=plain` step reads no secret: the API needs no
-key. The run sends 26 or 27 requests, at most 108 attempts with the client's four, as the
+key. The run sends 27 or 28 requests, at most 112 attempts with the client's four, as the
 docstring of `tests/test_live.py` counts them from its calls.
 Every live run takes `--tb=short --assert=plain`, since the log of `live.yml` is public:
 the first keeps a failing test's frame arguments out of it, a raw upstream payload among
