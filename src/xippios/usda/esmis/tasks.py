@@ -184,10 +184,11 @@ ORDER_TOLERANCE = timedelta(days=14)
 The walk stops after a page whose newest release is dated more than this before ``since``
 (``_newest_before``), so it misses a release from ``since`` on only where a later page of
 ``esmis_api_release_findAll`` lists one dated more than this after the newest of an earlier
-page. None of the 24 pages that one walk reads lists one dated even a day after it, so the 14
-days are a margin: the most that one release is dated before another listed below it, those
-catalogued long after their date aside (``docs/upstream/OBSERVED.md``, "``/release/findAll``
-lists the highest id first")."""
+page. The 24 pages read on one day, as many as one walk reads, held none dated even a day after
+it, which says nothing of another day, so the 14 days stay as a margin: the most that one
+release on those pages is dated before another listed below it, those catalogued long after
+their date aside (``docs/upstream/OBSERVED.md``, "``/release/findAll`` lists the highest id
+first")."""
 
 CATALOG_ORDER_SINCE = date(2025, 9, 12)
 """The oldest ``since`` that ``list_recent_releases`` walks from: ESMIS's migration.
@@ -196,14 +197,14 @@ CATALOG_ORDER_SINCE = date(2025, 9, 12)
 catalogued since ESMIS's migration, whose first WASDE release, 791996, is dated 2025-09-12;
 below it the ids do not follow the dates (``docs/upstream/OBSERVED.md``,
 "``/release/findAll`` lists the highest id first"). Every release catalogued in the import
-is taken to be dated on or before the bound, as WASDE's are. No walk reaches the bound today:
-the last of its 24 pages lists later releases alone ("The catalog's count and the span of a
-page"), so a ``since`` near the bound is refused after the 24th request. A walk from an older
-``since`` would head for the imported ids, where a page of older-dated releases can sit above
-a newer one and end the walk early without a sign; so such a ``since`` is refused before any
-request, and ``list_releases`` (one publication's list, whose walk ends by that list's own
-order) or ``page`` serves the older dates (decided in
-https://github.com/xippios/sdk-usda-esmis/pull/11)."""
+is taken to be dated on or before the bound, as WASDE's are. The 24 pages read on one day ended
+above the bound, the last listing later releases alone ("The catalog's count and the span of a
+page"), and each release added moves them further from it, so a walk from a ``since`` near the
+bound is refused after its 24th request. A walk from an older ``since`` would head for the
+imported ids, where a page of older-dated releases can sit above a newer one and end the walk
+early without a sign; so such a ``since`` is refused before any request, and ``list_releases``
+(one publication's list, whose walk ends by that list's own order) or ``page`` serves the older
+dates (decided in https://github.com/xippios/sdk-usda-esmis/pull/11)."""
 
 NOTHING_SENT = "Nothing was sent."
 """The sentence after the first of each refusal before a request (conventions §5)."""

@@ -226,11 +226,13 @@ these releases, and the tolerance of 14 days is a margin. The walk shows one day
 24 pages of it, nothing of a deeper page or of a later day, on which a release catalogued
 more than the tolerance ahead of its date could still be missed.
 
-Within the pages the order is looser. Three releases were catalogued a year and more after
-their date: the `test` releases 795777 and 795773 of 2024-05-16 stand on page 15, and 795730,
-a `weather_weekly` of 2025-01-22, on page 17. They are those pages' oldest dates, and a walk
-that ended by a page's oldest release would go no further than page 15. No other release is
-dated more than the 14 days of 796123 against 796122 before one listed below it.
+Within the pages the order is looser. Three releases stood far above their date: the `test`
+releases 795777 and 795773 of 2024-05-16 on page 15, among releases of February 2026, and
+795730, a `weather_weekly` of 2025-01-22, on page 17, between one of 2026-01-13 and one of
+2026-01-12: about 21 months and almost a year after their dates. They are those pages' oldest
+dates, and a walk that ended by a page's oldest release would go no further than page 15. No
+other release is dated more than the 14 days of 796123 against 796122 before one listed below
+it.
 The ids rose now and then, on ten of the 24 pages and each time between releases of one day
 (796065 after 796063, both of 2026-09-18). A release stood once for each agency acronym of
 its publication, as on a publication's list ("An identifier that two publications share
