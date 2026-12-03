@@ -26,16 +26,19 @@ releases ends is checked over its pages 0 to 4
 (https://github.com/xippios/sdk-usda-esmis/issues/78), and the order past them, and that of
 the catalog past its first pages, is held offline on the recorded pages. Publication
 654, whose one identifier holds a ``/``, and its releases are read by its number
-(https://github.com/xippios/sdk-usda-esmis/issues/22).
+(https://github.com/xippios/sdk-usda-esmis/issues/22), and so is publication 1443, one of the
+two that share the identifier ``AMS_1045``, whose lookup by number no recording holds
+(https://github.com/xippios/sdk-usda-esmis/issues/103).
 
-The run sends 26 or 27 requests, counted from the calls, a path read twice once: one each
+The run sends 27 or 28 requests, counted from the calls, a path read twice once: one each
 for the agencies, the publications' count, which ``list_publication_details``'s page 0 reads
 again from the cache, WAOB's publications, the search, the publication, WASDE's page 0, the
 catalog's page 0 and the October 2026 WASDE, two for the latest WASDE's file, two for
 WASDE's pages 1 and 2, two for its pages 3 and 4, two or three for the catalog's pages from 1
 on, as many as the releases of two weeks before page 1's newest fill, three for the refusals,
-one for the identifier with a space, two for the older file, two for WAOB by each key and two
-for publication 654 and its releases: at most 108 attempts with the client's four each.
+one for the identifier with a space, two for the older file, two for WAOB by each key, two
+for publication 654 and its releases and one for publication 1443: at most 112 attempts with
+the client's four each.
 
 The two packaged tables are held against upstream so: the agency table by core's nightly
 comparison, which fetches it through ``api.agency_find_all`` and compares it by acronym
@@ -89,6 +92,9 @@ SLASHED = f"{SPACED}/FDS"
 """An identifier carrying ``/``, beside ``FDS`` of the same publication."""
 BY_NUMBER_ALONE = 654
 """The publication whose one identifier holds a ``/``, so that its number alone opens it."""
+SHARED = ("AMS_1045", 1443)
+"""An identifier of two publications, 1443 and 2064, which ``get_publication`` refuses, and the
+first of them, which its number opens alone."""
 WAOB = ("WAOB", 3)
 """The agency of WASDE, by its acronym and by its number."""
 
@@ -291,6 +297,16 @@ async def test_a_publication_and_its_releases_by_its_number_live() -> None:
     assert releases.data
     assert all(set(r.identifier) & set(publication.data.identifier) for r in releases.data)
     assert releases.meta.endpoint == "esmis_api_release_findByPubId"
+
+
+async def test_a_publication_of_a_shared_identifier_by_its_number_live() -> None:
+    """One of the two publications of ``AMS_1045``, which its number opens alone."""
+    identifier, number = SHARED
+    result = await tasks.get_publication_async(publication_id=number)
+    assert result.data.id == str(number)
+    assert identifier in result.data.identifier
+    assert result.meta.endpoint == "esmis_api_publication_findById"
+    assert result.meta.request == {"publication_id": number}
 
 
 async def test_get_release_live() -> None:
