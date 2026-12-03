@@ -1978,6 +1978,56 @@ async def test_get_publication_takes_every_text_as_the_identifier_as_0_4_0_did(
     assert sent_urls(route) == [f"{BASE_URL}{path}"], "one request, the cache answering the others"
 
 
+BY_NUMBER_654: dict[str, tuple[dict[str, Any], tuple[str, str], str]] = {
+    "get_publication": (
+        {"publication_id": 654},
+        ("publication_find_by_id", "654"),
+        f"{API}/publication/findById/654",
+    ),
+    "list_releases": (
+        {"publication_id": 654, "page": 0},
+        ("release_find_by_pub_id", "654_page0"),
+        f"{API}/release/findByPubId/654?page=0",
+    ),
+}
+"""Each task called by publication 654's number: the arguments, the recording that answers and
+the request it sends."""
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("task", BY_NUMBER_654)
+async def test_a_null_identifier_beside_the_number_is_the_identifier_left_out(
+    replay_fixture: ReplayFixture, task: str
+) -> None:
+    """A client that writes a key it does not use as ``null`` calls by number as one that leaves
+    the key out (https://github.com/xippios/sdk-usda-esmis/pull/104, finding 1); a route takes no
+    ``null``, so its key is left out."""
+    by_number, fixture, sent = BY_NUMBER_654[task]
+    route = replay_fixture(*fixture)
+    tool = f"usda_esmis_{task}"
+    left_out = await mcp_call(server, tool, by_number)
+    null = await mcp_call(server, tool, {"publication_identifier": None, **by_number})
+    status, body = route_answer(task, by_number)
+    assert status == 200
+    assert null["data"] == left_out["data"] == body["data"]
+    assert null["meta"]["request"] == left_out["meta"]["request"] == by_number
+    assert sent_urls(route) == [sent], "one request, the cache answering the others"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("task", BY_NUMBER_654)
+async def test_a_null_identifier_alone_is_refused_as_neither_key(
+    respx_mock: respx.MockRouter, task: str
+) -> None:
+    """A ``null`` identifier without the number is the call that gives neither key."""
+    text = await mcp_call_text(server, f"usda_esmis_{task}", {"publication_identifier": None})
+    assert text == (
+        "error: InvalidRequestError: pass exactly one of publication_identifier and "
+        f"publication_id: neither was given. {NOTHING_SENT}"
+    )
+    assert respx_mock.calls.call_count == 0
+
+
 @pytest.mark.anyio
 @pytest.mark.parametrize("text", ["abc", "", "796099.5", "wasde"])
 @pytest.mark.parametrize("task", [*NUMBERS, "download_release_file"])
