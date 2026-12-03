@@ -104,8 +104,8 @@ def classify(response: httpx.Response) -> XippiosError | None:
       Trade Economics Division/FDS"``) cannot be looked up (``docs/upstream/OBSERVED.md``,
       "An identifier carrying ``/`` cannot be looked up"). Of the 71 publications of the
       packaged table with such an identifier, 70 carry another without ``/`` (``"FDS"``),
-      and publication 654 has none; the refusal names ``list_publications``, which lists
-      them.
+      and publication 654 has none; the refusal names ``publication_id``, by which the tasks
+      open any of them, and ``list_publications``, which lists their numbers and identifiers.
     - Any other 404 under ``/api/v1/`` is ``NotFoundError``: every lookup by id answers an
       unknown id with HTTP 404 ``{"message": ""}``, as recorded for
       ``esmis_api_agency_findById``, ``esmis_api_publication_findById``,
@@ -129,9 +129,9 @@ def classify(response: httpx.Response) -> XippiosError | None:
         return InvalidRequestError(
             f"ESMIS's web server refused {request_description(response)} with HTTP "
             "404: it does not accept an encoded slash (%2F) in a path, so a value carrying "
-            "'/' cannot be looked up. Pass another of the publication's identifiers, as "
-            "list_publications (over MCP, the tool usda_esmis_list_publications) lists them: "
-            "every publication but 654 has one without '/'.",
+            "'/' cannot be looked up. Pass the publication's number as publication_id, or "
+            "another of its identifiers; list_publications (over MCP, the tool "
+            "usda_esmis_list_publications) lists both.",
             source=SOURCE,
         )
     message = _upstream_message(response)

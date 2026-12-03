@@ -8,8 +8,8 @@ of ``esmis_api_publication_findAll``, which ``scripts/refresh_reference.py`` dec
 one ``LISTS`` and writes, never by hand; ``reference/README.md`` carries their provenance.
 Neither makes an enum: the document's enumerations are written by hand in ``models.py``, so
 the package has no ``enums.py``. ``AGENCIES`` declares the agency table's codes once, the
-acronyms with their titles (sdk-core ADR-0045): ``list_publications`` checks its
-``agency_acronym`` by it, and every answer that holds a release or a publication names its
+acronyms with their titles (sdk-core ADR-0045): ``list_publications`` and ``get_agency`` check
+their ``agency_acronym`` by it, and every answer that holds a release or a publication names its
 agencies by it in ``meta.names`` (sdk-core ADR-0067).
 """
 

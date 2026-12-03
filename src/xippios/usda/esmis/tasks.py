@@ -8,11 +8,12 @@ package imports these tasks and ``models``, never ``api/`` or ``_client`` (sdk-c
 What every task follows:
 
 - ``meta.endpoint`` is the operationId of ``docs/upstream/openapi/esmis_public_api.yaml``
-  (``esmis_api_release_findById``); for the download, the file's name as upstream prints
-  it (``wasde1026.txt``; sdk-core ADR-0020, amendment 2026-11-18, point c).
+  (``esmis_api_release_findById``), the one that answered where a task takes either of two
+  keys; for the download, the file's name as upstream prints it (``wasde1026.txt``; sdk-core
+  ADR-0020, amendment 2026-11-18, point c).
   ``meta.request`` holds the parameters the caller gave, none left ``None``
-  (sdk-core ADR-0041); for the download, the ``release_id``, ``format`` and ``name``
-  given, never ``dest``, and the chosen file's ``url``.
+  (sdk-core ADR-0041), and a number given as its text as the number; for the download, the
+  ``release_id``, ``format`` and ``name`` given, never ``dest``, and the chosen file's ``url``.
   ``meta.total`` is ``pager.total_results`` of the last page fetched for the three paged
   list tasks (sdk-core ADR-0034), ``None`` elsewhere.
   ``meta.retrieved_at`` is the client's time of the answer, the oldest where a task reads
@@ -20,7 +21,13 @@ What every task follows:
   the client keeps upstream's answers in core's response cache for 300 s, so a cached
   answer's time is when it was stored. ``list_publications`` carries the packaged table's
   ``fetched``. ``meta.names`` names the agency of every release and publication an answer
-  holds, by the packaged agency list (sdk-core ADR-0067).
+  holds, and the acronym a call asks for, by the packaged agency list (sdk-core ADR-0067).
+- Keys: ``get_publication`` and ``list_releases`` take a publication's identifier or its number,
+  ``publication_id``, and ``get_agency`` an agency's acronym or its number, ``agency_id``
+  (https://github.com/xippios/sdk-usda-esmis/issues/88). Each takes exactly one of its two and
+  refuses none or both before any request (``_key``). A number goes in as the integer or as the
+  text that a record's ``id`` prints, and a text that is no number is refused before any
+  request (``_number``).
 - The packaged answer: ``list_publications`` answers from ``reference/publication.json``,
   the table ``scripts/refresh_reference.py`` wrote from every page of
   ``esmis_api_publication_findAll``, and checks its ``agency_acronym`` against
@@ -29,13 +36,16 @@ What every task follows:
   table's ``fetched``, ``endpoint`` the operationId it came from, ``vintage``,
   ``published_at`` and ``total`` empty. An acronym the agency table lacks is refused
   with core's ``UnknownCode``, an ``InvalidRequestError``, naming the closest.
-- Absence, as recorded per lookup: an unknown release id answers HTTP 404, raised by
-  ``_client.classify`` as ``NotFoundError``; an unknown publication identifier answers
-  HTTP 200 with nothing, which the single-record task ``get_publication`` raises as
-  ``NotFoundError`` (conventions §5) and the list task ``list_releases`` returns as the
-  empty list with ``meta.total`` 0, as the pager says, and a note that says so. An
+- Absence, as recorded per lookup: an unknown number, a release's, a publication's or an
+  agency's, answers HTTP 404, raised by ``_client.classify`` as ``NotFoundError``, from
+  ``list_releases`` too, since ESMIS refuses the publication; an unknown publication
+  identifier answers HTTP 200 with nothing, which the single-record task ``get_publication``
+  raises as ``NotFoundError`` (conventions §5) and the list task ``list_releases`` returns as
+  the empty list with ``meta.total`` 0, as the pager says, and a note that says so. An
   identifier carrying ``/`` is refused by ESMIS's web server, raised as
-  ``InvalidRequestError``; every publication but 654 has another identifier without it.
+  ``InvalidRequestError`` naming ``publication_id``, which reaches every publication. An
+  acronym that the packaged agency table lacks is refused before any request, since ESMIS
+  answers it with an empty list (conventions §5).
 - Paging: pages are 0-based and hold 25 items. ``page`` given returns that page; omitted,
   core's ``fetch_pages`` walks them from page 0 under one bound, ``WALK_PAGES``, for
   Python and MCP alike, and refuses a walk that needs more pages, after its first request
@@ -64,6 +74,7 @@ from datetime import date, datetime, timedelta
 from os import PathLike
 from urllib.parse import quote
 
+from pydantic import TypeAdapter, ValidationError
 from xippios.core import (
     Answer,
     Downloaded,
@@ -89,11 +100,13 @@ from xippios.usda.esmis.models import (
     PublicationRow,
     Release,
     ReleaseFile,
+    ReleaseResults,
 )
 from xippios.usda.esmis.params import AGENCIES, PACKAGE
 
 __all__ = [
     "download_release_file",
+    "get_agency",
     "get_publication",
     "get_release",
     "list_agencies",
@@ -140,7 +153,7 @@ leaves its names out."""
 #   cuts after some 140 rows, before the 200-row cap: its note names since, until and page.
 # The three walking tools keep no paged cap: a continuation would walk upstream again once
 # the cache's 300 s have passed. Every other tool keeps the default and its note:
-# list_agencies answers 9 rows, and get_release one release.
+# list_agencies answers 9 rows, and get_agency, get_publication and get_release one record.
 MCP_CAPS: Mapping[str, ResultCap] = {
     "list_publications": ResultCap(
         note="filter with search (text of an id, an identifier or a title) or agency_acronym "
@@ -172,10 +185,14 @@ client's four each, as sdk-cashctrl's walks have it
 (https://github.com/xippios/sdk-cashctrl/issues/135, part 4)."""
 
 AGENCY_LIST = "esmis_api_agency_findAll"
+AGENCY = "esmis_api_agency_findByAcronym"
+AGENCY_BY_ID = "esmis_api_agency_findById"
 SEARCH = "esmis_api_publication_search"
 PUBLICATION = "esmis_api_publication_findByIdentifier"
+PUBLICATION_BY_ID = "esmis_api_publication_findById"
 RELEASE = "esmis_api_release_findById"
 RELEASES = "esmis_api_release_findByIdentifier"
+RELEASES_BY_ID = "esmis_api_release_findByPubId"
 ALL_RELEASES = "esmis_api_release_findAll"
 
 ORDER_TOLERANCE = timedelta(days=14)
@@ -215,8 +232,62 @@ SEARCH_BY_KEYWORD = (
 )
 """How a refusal or a note on an unknown identifier names the task to call (conventions §8)."""
 
+_INTEGER = TypeAdapter(int)
+"""How a text is read as a number: by pydantic, as the tools and the routes of 0.4.0 did, whose
+``release_id`` was an ``int``, so that every text they took is taken still."""
+
 type _Page[T] = tuple[Sequence[T], int | None]
 """One page for ``fetch_pages``: its items and upstream's count of the whole list."""
+
+
+def _number(param: str, value: int | str) -> int:
+    """The number that ``param`` gives, as an integer or as the text a record's ``id`` prints.
+
+    Raises:
+        InvalidRequestError: The text is no whole number, before any request.
+    """
+    try:
+        return _INTEGER.validate_python(value)
+    except ValidationError:
+        pass  # the refusal is raised outside, so that pydantic's own text stays out of it
+    raise InvalidRequestError(
+        f"{param} ({value!r}) is not a number. {NOTHING_SENT} Pass the id that the record "
+        "prints, as a number or as its text.",
+        source=SOURCE,
+    )
+
+
+def _key(
+    text_param: str, text: str | None, number_param: str, number: int | str | None
+) -> str | int:
+    """What names a record that two arguments can name: the text as given, or the number.
+
+    Raises:
+        InvalidRequestError: Neither of the two is given, or both are, or the number is none,
+            each before any request.
+    """
+    if number is None and text is not None:
+        return text
+    if text is None and number is not None:
+        return _number(number_param, number)
+    given = "neither was given" if text is None else "both were given"
+    raise InvalidRequestError(
+        f"pass exactly one of {text_param} and {number_param}: {given}. {NOTHING_SENT}",
+        source=SOURCE,
+    )
+
+
+def _one[T](records: Sequence[T], record: str, path: str) -> T:
+    """The record of a lookup that names one; an empty answer is ``NotFoundError``.
+
+    Args:
+        records: What ESMIS answered.
+        record: What was asked for, for the message, e.g. ``"release 796099"``.
+        path: The path that was sent, for the message.
+    """
+    if not records:
+        raise NotFoundError(f"ESMIS has no {record}: GET {path} answered no result", source=SOURCE)
+    return records[0]
 
 
 def _meta(
@@ -353,7 +424,8 @@ def _no_release(publication_identifier: str) -> str:
 
     ESMIS answers an identifier it does not know with empty ``results`` and every pager
     count 0 (``release_find_by_identifier/unknown.json``), so the empty list says why it is
-    empty: a date filter that keeps no release leaves upstream's count above 0.
+    empty: a date filter that keeps no release leaves upstream's count above 0. An unknown number
+    is a 404, so the empty list by ``publication_id`` needs no note.
     """
     return (
         f"ESMIS counts no release for the identifier {publication_identifier!r}, as it answers "
@@ -418,13 +490,16 @@ def _select(release: Release, format: str | None, name: str | None) -> ReleaseFi
 async def _release(release_id: int) -> Answer[Release]:
     """The release ``release_id`` with its time; an unknown id is raised by ``classify``."""
     answer = await api.release_find_by_id(release_id)
-    if not answer.payload.results:
-        raise NotFoundError(
-            f"ESMIS has no release {release_id}: GET /api/v1/release/findById/{release_id} "
-            "answered no result",
-            source=SOURCE,
-        )
-    return Answer(answer.payload.results[0], answer.retrieved_at)
+    path = f"/api/v1/release/findById/{release_id}"
+    release = _one(answer.payload.results, f"release {release_id}", path)
+    return Answer(release, answer.retrieved_at)
+
+
+async def _releases(publication: str | int, page: int) -> Answer[ReleaseResults]:
+    """Page ``page`` of a publication's releases, by its number or by one of its identifiers."""
+    if isinstance(publication, int):
+        return await api.release_find_by_pub_id(publication, page)
+    return await api.release_find_by_identifier(publication, page)
 
 
 async def list_agencies_async() -> Result[list[Agency]]:
@@ -432,10 +507,47 @@ async def list_agencies_async() -> Result[list[Agency]]:
 
     Upstream's list, in upstream order, from one request (``esmis_api_agency_findAll``):
     the packaged agency table holds nine, from ``"FAS"`` and ``"WAOB"`` to ``"AMS-LPS"``.
-    ``meta.total`` stays empty: upstream counts nothing for this list.
+    ``meta.total`` stays empty: upstream counts nothing for this list. ``get_agency`` takes an
+    agency's ``acronym`` or its ``id``.
     """
     answer = await api.agency_find_all()
     return Result(data=answer.payload, meta=_meta(AGENCY_LIST, [answer.retrieved_at], {}))
+
+
+@names_codes(agency_acronym=AGENCIES)
+async def get_agency_async(
+    agency_acronym: str | None = None, *, agency_id: int | str | None = None
+) -> Result[Agency]:
+    """One agency by its acronym or by its number, with its contacts and homepage.
+
+    Pass exactly one of the two. One request: ``esmis_api_agency_findByAcronym``, or
+    ``esmis_api_agency_findById`` for ``agency_id``; ``list_agencies`` answers all of them, with
+    the same fields, in one request too. An acronym that the packaged agency table lacks raises
+    ``InvalidRequestError`` naming the closest, before any request, and a number ESMIS does not
+    know ``NotFoundError`` (HTTP 404).
+
+    Args:
+        agency_acronym: An agency's ``acronym``, spelled exactly as ``list_agencies`` spells
+            it: one of ``"FAS"``, ``"ERS"``, ``"WAOB"``, ``"NASS"``, ``"AMS"``, ``"AMS-CT"``,
+            ``"AMS-DA"``, ``"AMS-SC"``, ``"AMS-LPS"`` as packaged.
+        agency_id: An agency's ``id``, as a number or as its text, e.g. ``3`` or ``"3"``
+            (WAOB), in place of ``agency_acronym``.
+    """
+    key = _key("agency_acronym", agency_acronym, "agency_id", agency_id)
+    if isinstance(key, int):
+        answer = await api.agency_find_by_id(key)
+        agency = _one(answer.payload, f"agency {key}", f"/api/v1/agency/findById/{key}")
+        meta = _meta(AGENCY_BY_ID, [answer.retrieved_at], {"agency_id": key})
+        return Result(data=agency, meta=meta)
+    AGENCIES.check(
+        "agency_acronym",
+        key,
+        reason="ESMIS answers an acronym that it does not know with an empty list.",
+    )
+    answer = await api.agency_find_by_acronym(key)
+    agency = _one(answer.payload, f"agency {key!r}", _path("agency/findByAcronym", key))
+    meta = _meta(AGENCY, [answer.retrieved_at], {"agency_acronym": key})
+    return Result(data=agency, meta=meta)
 
 
 @names_codes(agency_acronym=AGENCIES)
@@ -450,8 +562,8 @@ async def list_publications_async(
     publication ESMIS added since is missing until the package's next refresh. Each row
     keeps a publication's ``id``, ``identifier``, ``title``, ``agency_acronym``,
     ``publication_agency_export_1``, ``frequency``, ``status`` and ``resource_type``, in
-    upstream order; its ``identifier`` values are what ``get_publication`` and
-    ``list_releases`` take (pass one without ``/``). ``meta.retrieved_at`` is when the
+    upstream order; ``get_publication`` and ``list_releases`` take one of its ``identifier``
+    values, or its ``id`` as ``publication_id``. ``meta.retrieved_at`` is when the
     table was fetched, and ``meta.names`` names each agency by its title. An
     ``agency_acronym`` the packaged agency table lacks raises ``InvalidRequestError`` naming
     the closest acronyms.
@@ -494,11 +606,11 @@ async def search_publications_async(
     that page; omitted, the pages are walked from page 0, at most 24 requests, 96 attempts
     with the client's retries, and a keyword whose matches fill more than 24 pages is
     refused after its first request, naming ``page``. ``"wasde"`` matches WASDE itself
-    (identifier ``"wasde"``) among others. A publication's
-    ``identifier`` values are what ``get_publication`` and ``list_releases`` take; pass one
-    without ``/``. ``meta.total`` is upstream's count of matches. An empty or blank
-    ``query`` raises ``InvalidRequestError`` before anything is sent: ESMIS requires one
-    and answers an empty one with nothing.
+    (identifier ``"wasde"``) among others. ``get_publication`` and ``list_releases`` take one
+    of a publication's ``identifier`` values, or its ``id`` as ``publication_id``.
+    ``meta.total`` is upstream's count of matches. An empty or blank ``query`` raises
+    ``InvalidRequestError`` before anything is sent: ESMIS requires one and answers an empty
+    one with nothing.
 
     Args:
         query: The keyword, e.g. ``"wasde"``, ``"crops"``.
@@ -535,54 +647,67 @@ async def search_publications_async(
     return Result(data=publications, meta=_meta(SEARCH, retrieved, request, total=total))
 
 
-async def get_publication_async(publication_identifier: str) -> Result[Publication]:
-    """One publication (report series) by its identifier, with its upcoming release times.
+async def get_publication_async(
+    publication_identifier: str | None = None, *, publication_id: int | str | None = None
+) -> Result[Publication]:
+    """One publication (report series) by an identifier or its number, with its coming releases.
 
-    One request (``esmis_api_publication_findByIdentifier``). An identifier ESMIS does not
-    know raises ``NotFoundError``; upstream answers it with an empty result. Pass an
-    identifier without ``/``: ESMIS's web server refuses one with it, raised as
-    ``InvalidRequestError``, and every publication but publication 654 has another without
-    it (``"FDS"`` beside ``"Market and Trade Economics Division/FDS"``). An identifier that
-    two publications share, as ``"AMS_1045"`` is, raises ``InvalidRequestError`` naming both
-    ids. ``upcoming_releases`` print Eastern offsets as upstream gives them.
+    Pass exactly one of the two. One request: ``esmis_api_publication_findByIdentifier``, or
+    ``esmis_api_publication_findById`` for ``publication_id``. One that ESMIS does not know
+    raises ``NotFoundError``: it answers an unknown identifier with an empty result, an unknown
+    number with HTTP 404. An identifier with ``/``, which ESMIS's web server refuses, and one
+    that two publications share, as ``"AMS_1045"`` is, raise ``InvalidRequestError``, the second
+    naming both numbers: pass ``publication_id``, which names one publication, 654 among them,
+    whose one identifier holds a ``/``. ``upcoming_releases`` print Eastern offsets as upstream
+    gives them.
 
     Args:
-        publication_identifier: One of a publication's ``identifier`` values, as
-            ``search_publications`` lists them, e.g. ``"wasde"``, ``"FDS"``,
-            ``"CropProg"``.
+        publication_identifier: One of a publication's ``identifier`` values without ``/``, as
+            ``search_publications`` lists them, e.g. ``"wasde"``, ``"CropProg"``, ``"FDS"``,
+            which stands beside ``"Market and Trade Economics Division/FDS"``; for a
+            publication without one, ``publication_id``.
+        publication_id: A publication's ``id``, as a number or as its text, e.g. ``1659`` or
+            ``"1659"`` (WASDE), ``654``, in place of ``publication_identifier``.
     """
-    answer = await api.publication_find_by_identifier(publication_identifier)
-    if not answer.payload.results:
+    key = _key("publication_identifier", publication_identifier, "publication_id", publication_id)
+    if isinstance(key, int):
+        answer = await api.publication_find_by_id(key)
+        path = f"/api/v1/publication/findById/{key}"
+        publication = _one(answer.payload.results, f"publication {key}", path)
+        meta = _meta(PUBLICATION_BY_ID, [answer.retrieved_at], {"publication_id": key})
+        return Result(data=publication, meta=meta)
+    answer = await api.publication_find_by_identifier(key)
+    publications = answer.payload.results
+    path = _path("publication/findByIdentifier", key)
+    if not publications:
         raise NotFoundError(
-            f"ESMIS has no publication with the identifier {publication_identifier!r}: GET "
-            f"{_path('publication/findByIdentifier', publication_identifier)} answered no "
+            f"ESMIS has no publication with the identifier {key!r}: GET {path} answered no "
             f"result; {SEARCH_BY_KEYWORD}",
             source=SOURCE,
         )
-    if len(answer.payload.results) > 1:
-        ids = [publication.id for publication in answer.payload.results]
+    if len(publications) > 1:
+        ids = [publication.id for publication in publications]
         raise InvalidRequestError(
-            f"ESMIS answered GET {_path('publication/findByIdentifier', publication_identifier)} "
-            f"with {len(ids)} publications, {', '.join(ids[:-1])} and {ids[-1]}, so the "
-            f"identifier names no one publication and none is returned; {SEARCH_BY_KEYWORD}, "
-            "and its answer holds each publication whole.",
+            f"ESMIS answered GET {path} with {len(ids)} publications, {' and '.join(ids)}, so "
+            "the identifier names no one publication and none is returned; pass "
+            f"{' or '.join(f'publication_id={id_}' for id_ in ids)} in its place.",
             source=SOURCE,
         )
-    request = {"publication_identifier": publication_identifier}
-    meta = _meta(PUBLICATION, [answer.retrieved_at], request)
-    return Result(data=answer.payload.results[0], meta=meta)
+    meta = _meta(PUBLICATION, [answer.retrieved_at], {"publication_identifier": key})
+    return Result(data=publications[0], meta=meta)
 
 
 async def list_releases_async(
-    publication_identifier: str,
+    publication_identifier: str | None = None,
     *,
+    publication_id: int | str | None = None,
     since: date | None = None,
     until: date | None = None,
     page: int | None = None,
 ) -> Result[list[Release]]:
     """A publication's releases in ESMIS's order, each with its release time and file links.
 
-    ``esmis_api_release_findByIdentifier``, one request per page of 25. ESMIS lists them
+    By an identifier or by ``publication_id``, one request per page of 25. ESMIS lists them
     newest first page by page, observed, not documented: row 0 of ``page=0`` is the latest
     release, and no page lists one dated after the newest of an earlier page, though older
     ones can sit out of place. ``page`` given returns that page; omitted, the pages are
@@ -595,9 +720,14 @@ async def list_releases_async(
     upstream's count before the date filter.
 
     Args:
-        publication_identifier: One of a publication's ``identifier`` values, e.g.
-            ``"wasde"``, ``"CropProg"``; pass one without ``/``, which every publication
-            but publication 654 has.
+        publication_identifier: One of a publication's ``identifier`` values without ``/``,
+            e.g. ``"wasde"``, ``"CropProg"`` (``esmis_api_release_findByIdentifier``); for a
+            publication without one, ``publication_id``. Of one that two publications share, as
+            ``"AMS_1045"`` is, ESMIS lists the releases of both together.
+        publication_id: A publication's ``id``, as a number or as its text, e.g. ``1659`` or
+            ``"1659"`` (WASDE), ``654``, in place of ``publication_identifier`` and never
+            beside it: the publication's own releases alone (``esmis_api_release_findByPubId``).
+            One ESMIS does not know raises ``NotFoundError`` (HTTP 404).
         since: The earliest release date to keep, e.g. ``2026-01-01`` (a date); without
             ``page`` the walk reads one page past the last release it keeps, and a walk
             that 24 pages do not end is refused after them, naming ``page``, as WASDE's is
@@ -608,14 +738,16 @@ async def list_releases_async(
             default) walks the pages.
     """
     _check_window(since, until)
-    request = {
-        "publication_identifier": publication_identifier,
-        "since": since,
-        "until": until,
-        "page": page,
-    }
+    key = _key("publication_identifier", publication_identifier, "publication_id", publication_id)
+    if isinstance(key, int):
+        endpoint, path = RELEASES_BY_ID, f"/api/v1/release/findByPubId/{key}"
+        request: dict[str, object] = {"publication_id": key}
+    else:
+        endpoint, path = RELEASES, _path("release/findByIdentifier", key)
+        request = {"publication_identifier": key}
+    request |= {"since": since, "until": until, "page": page}
     if page is not None:
-        answer = await api.release_find_by_identifier(publication_identifier, page)
+        answer = await _releases(key, page)
         releases = answer.payload.results
         retrieved, total = [answer.retrieved_at], _total(answer.payload.pager)
     else:
@@ -623,10 +755,9 @@ async def list_releases_async(
 
         async def fetch(offset: int) -> _Page[Release]:
             number = offset // PAGE_SIZE
-            answer = await api.release_find_by_identifier(publication_identifier, number)
+            answer = await _releases(key, number)
             retrieved.append(answer.retrieved_at)
-            sent = f"GET {_path('release/findByIdentifier', publication_identifier)}"
-            return _page(answer.payload.pager, answer.payload.results, number, sent)
+            return _page(answer.payload.pager, answer.payload.results, number, f"GET {path}")
 
         releases, total = await fetch_pages(
             fetch,
@@ -637,8 +768,8 @@ async def list_releases_async(
             key=_release_id,
             source=SOURCE,
         )
-    notes = [] if total != 0 else [_no_release(publication_identifier)]
-    meta = _meta(RELEASES, retrieved, request, total=total, notes=notes)
+    notes = [_no_release(key)] if total == 0 and isinstance(key, str) else []
+    meta = _meta(endpoint, retrieved, request, total=total, notes=notes)
     return Result(data=_between(releases, since, until), meta=meta)
 
 
@@ -728,7 +859,7 @@ async def list_recent_releases_async(
     return Result(data=_between(releases, since, until), meta=meta)
 
 
-async def get_release_async(release_id: int) -> Result[Release]:
+async def get_release_async(release_id: int | str) -> Result[Release]:
     """One release by its id: its publication's title, release time and each file's URL.
 
     One request (``esmis_api_release_findById``); an id ESMIS does not know raises
@@ -744,17 +875,18 @@ async def get_release_async(release_id: int) -> Result[Release]:
     API prints ``+0000``, so the time is upstream's text, never converted.
 
     Args:
-        release_id: A ``Release.id`` as a number, e.g. ``796099`` (the WASDE of
-            2026-10-09), ``95621`` (the WASDE of 2013-08-12), as ``list_releases`` and
-            ``list_recent_releases`` give them.
+        release_id: A release's ``id``, as a number or as its text, as ``list_releases`` and
+            ``list_recent_releases`` give it, e.g. ``796099`` or ``"796099"`` (the WASDE of
+            2026-10-09), ``95621`` (the WASDE of 2013-08-12).
     """
-    found = await _release(release_id)
-    meta = _meta(RELEASE, [found.retrieved_at], {"release_id": release_id}, release=found.payload)
+    number = _number("release_id", release_id)
+    found = await _release(number)
+    meta = _meta(RELEASE, [found.retrieved_at], {"release_id": number}, release=found.payload)
     return Result(data=found.payload, meta=meta)
 
 
 async def download_release_file_async(
-    release_id: int,
+    release_id: int | str,
     *,
     dest: str | PathLike[str],
     format: str | None = None,
@@ -765,7 +897,8 @@ async def download_release_file_async(
     A bulk task, Python only: neither the MCP server nor the HTTP router serves it
     (``BULK_TASKS``). ``dest`` is checked first by core's ``check_dest``: a directory, or a
     path in a directory that does not exist, raises ``InvalidRequestError`` before any
-    request, and so does a call with neither ``format`` nor ``name``. Then two requests, at
+    request, and so do a ``release_id`` that is no number and a call with neither ``format`` nor
+    ``name``. Then two requests, at
     most 8 attempts with the client's retries: the release (``esmis_api_release_findById``),
     and the file chosen from its files as ``Release.release_files()`` reads them, streamed
     to ``dest`` by core's ``download``, never
@@ -786,8 +919,8 @@ async def download_release_file_async(
     the API prints ``+0000``, so the time is upstream's text, never converted.
 
     Args:
-        release_id: A ``Release.id`` as a number, e.g. ``796099`` (the WASDE of
-            2026-10-09), ``95621`` (the WASDE of 2013-08-12).
+        release_id: A release's ``id``, as a number or as its text, e.g. ``796099`` or
+            ``"796099"`` (the WASDE of 2026-10-09), ``95621`` (the WASDE of 2013-08-12).
         dest: The file to write, in a directory that exists, e.g. ``"wasde1026.txt"`` or
             ``Path("reports") / "wasde1026.txt"``; a file there is replaced.
         format: The file's format as ``Release.release_files()`` gives it, the extension in
@@ -804,24 +937,26 @@ async def download_release_file_async(
             release 796099. ``None`` (the default) chooses by ``format``.
     """
     target = check_dest(dest, source=SOURCE)
+    number = _number("release_id", release_id)
     if format is None and name is None:
         raise InvalidRequestError(
-            f"name the file of release {release_id} to download: pass format, name or both. "
+            f"name the file of release {number} to download: pass format, name or both. "
             f"{NOTHING_SENT} get_release answers the release's files, and "
             "Release.release_files() reads their names and formats.",
             source=SOURCE,
         )
-    found = await _release(release_id)
+    found = await _release(number)
     release = found.payload
     chosen = _select(release, format, name)
     downloaded = await client.download(chosen.url, target)
-    request = {"release_id": release_id, "format": format, "name": name, "url": chosen.url}
+    request = {"release_id": number, "format": format, "name": name, "url": chosen.url}
     retrieved = [found.retrieved_at, downloaded.retrieved_at]
     meta = _meta(chosen.name, retrieved, request, release=release)
     return Result(data=downloaded, meta=meta)
 
 
 download_release_file = sync(download_release_file_async)
+get_agency = sync(get_agency_async)
 get_publication = sync(get_publication_async)
 get_release = sync(get_release_async)
 list_agencies = sync(list_agencies_async)

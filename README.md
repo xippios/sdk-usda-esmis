@@ -10,15 +10,16 @@ published_at and vintage.
 
 ## Scope
 
-Of ESMIS's API the package wraps seven of the twelve operations that its OpenAPI document
-lists (`docs/upstream/`): the agencies, the publications found by keyword or by an
-identifier, a publication's releases, the releases of every publication, and one release
-with its files, which `download_release_file` downloads. Six are read live, and the
-seventh, `esmis_api_publication_findAll`, the package ships as its table of every
-publication, refreshed before each release, which `list_publications` answers from. The
-tasks take every parameter that the document lists for an operation they read but one. A
-documented choice that a caller cannot make yet, and each operation without a task, stand
-here with their public issue (sdk-core ADR-0060, decision 8):
+Of ESMIS's API the package wraps eleven of the twelve operations that its OpenAPI document
+lists (`docs/upstream/`): the agencies, and one of them by its acronym or its number; the
+publications found by keyword, and one by an identifier or its number; a publication's
+releases by either; the releases of every publication; and one release with its files, which
+`download_release_file` downloads. Ten are read live, and the eleventh,
+`esmis_api_publication_findAll`, the package ships as its table of every publication,
+refreshed before each release, which `list_publications` answers from. The tasks take every
+parameter that the document lists for an operation they read but one. A documented choice
+that a caller cannot make yet, and the operation without a task, stand here with their
+public issue (sdk-core ADR-0060, decision 8):
 
 - `page` of `esmis_api_publication_findAll`: the package ships every page as its table, so
   no caller sets it, and a live list of every publication with all its fields waits for a
@@ -26,14 +27,6 @@ here with their public issue (sdk-core ADR-0060, decision 8):
 - `esmis_api_publication_findByAgency`, an agency's publications page by page, which
   `list_publications(agency_acronym=...)` answers from the packaged table meanwhile
   (https://github.com/xippios/sdk-usda-esmis/issues/23).
-- `esmis_api_publication_findById` and `esmis_api_release_findByPubId`, a publication and
-  its releases by the publication's id, where `get_publication` and `list_releases` take
-  one of its identifiers; publication 654, whose one identifier holds a `/` that ESMIS's
-  web server refuses, has no other way in
-  (https://github.com/xippios/sdk-usda-esmis/issues/22).
-- `esmis_api_agency_findByAcronym` and `esmis_api_agency_findById`, one agency by its
-  acronym or its id, where `list_agencies` answers all of them in one request
-  (https://github.com/xippios/sdk-usda-esmis/issues/24).
 
 What the package adds is a walk of a list's pages under one bound, filters that keep the
 releases of a list by their printed date, and filters that select rows of the packaged
@@ -63,7 +56,7 @@ from xippios.usda.esmis import download_release_file, get_release, list_releases
 latest = list_releases("wasde", page=0).data[0]  # row 0 of page 0: the latest WASDE release
 latest.id, latest.release_datetime  # "796099", 2026-10-09 12:00:00+00:00, as printed
 
-release = get_release(int(latest.id))  # with each file's URL
+release = get_release(latest.id)  # with each file's URL
 [file.format for file in release.data.release_files()]  # ["pdf", "txt", "xls", "xml"]
 release.meta.vintage  # "796099": the release id
 release.meta.published_at  # 2026-10-09 12:00:00, the printed time without its +0000
@@ -76,11 +69,13 @@ txt.data.path, txt.data.bytes, txt.data.content_type  # wasde1026.txt, 122378, "
 txt.meta.endpoint  # "wasde1026.txt": the file's name as upstream prints it
 ```
 
-What identifies a record, a publication's identifier or a release's id, is passed by
-position, and every other argument by name: `since`, `until` and `page` of the release
+What identifies a record, a publication's identifier, an agency's acronym or a release's id,
+is passed by position, and every other argument by name: `publication_id` and `agency_id`, the
+number in place of the identifier or the acronym, `since`, `until` and `page` of the release
 lists, `page` of `search_publications`, `search` and `agency_acronym` of
 `list_publications`, and `dest`, `format` and `name` of `download_release_file`, whose
-`dest` is required. `search_publications("wasde")` finds a publication's identifiers, and
+`dest` is required. A number goes in as a record's `id` came out, as its text, or as an
+integer. `search_publications("wasde")` finds a publication's identifiers and its `id`, and
 `list_releases("wasde", since=date(2026, 1, 1))` its releases since a date, in ESMIS's
 order, to the first page whose newest release is dated before it.
 `list_recent_releases(since=date(2026, 10, 20))` lists what USDA released across every
@@ -96,6 +91,19 @@ by page"). A walk from a
 ids do not follow the release dates; `list_releases` or `page` serves older dates. A
 second call within 300 seconds is answered from the client's cache, its
 `meta.retrieved_at` the time the first answer was stored.
+
+A publication's number names that publication alone, where an identifier can belong to two, as
+`AMS_1045` does, or hold a `/`, which ESMIS's web server refuses, as publication 654's only one
+does:
+
+```python
+from xippios.usda.esmis import get_agency, get_publication, list_releases
+
+# get_publication("AMS_1045") is refused and names both numbers, 1443 and 2064
+get_publication(publication_id=1443).data.title  # "Dry Whey - Central U.S."
+len(list_releases(publication_id=654).data)  # 3, the releases of 654 alone
+get_agency("WAOB").data.id, get_agency(agency_id=3).data.acronym  # "3", "WAOB"
+```
 
 `list_publications()` answers from the table of 2522 publications packaged with this
 version, fetched on 2026-10-27, without a request:
@@ -148,10 +156,11 @@ exactly tasks.__all__, and tasks_write.__all__ where the package has write tasks
 | Upstream operation | Task function | MCP tool | Status |
 | --- | --- | --- | --- |
 | `esmis_api_agency_findAll` | `list_agencies()` | `usda_esmis_list_agencies` | alpha |
+| `esmis_api_agency_findByAcronym`, or `esmis_api_agency_findById` for `agency_id` | `get_agency(agency_acronym=None, *, agency_id=None)`, one of the two | `usda_esmis_get_agency` | alpha |
 | `esmis_api_publication_findAll`, every page, packaged (fetched 2026-10-27; no request) | `list_publications(*, search=None, agency_acronym=None)` | `usda_esmis_list_publications` | alpha |
 | `esmis_api_publication_search`, every page, at most 24, unless `page` is given | `search_publications(query, *, page=None)` | `usda_esmis_search_publications` | alpha |
-| `esmis_api_publication_findByIdentifier` | `get_publication(publication_identifier)` | `usda_esmis_get_publication` | alpha |
-| `esmis_api_release_findByIdentifier`, pages walked from 0 down to `since` (to the first page whose newest release is dated before it), at most 24, unless `page` is given | `list_releases(publication_identifier, *, since=None, until=None, page=None)` | `usda_esmis_list_releases` | alpha |
+| `esmis_api_publication_findByIdentifier`, or `esmis_api_publication_findById` for `publication_id` | `get_publication(publication_identifier=None, *, publication_id=None)`, one of the two | `usda_esmis_get_publication` | alpha |
+| `esmis_api_release_findByIdentifier`, or `esmis_api_release_findByPubId` for `publication_id`, pages walked from 0 down to `since` (to the first page whose newest release is dated before it), at most 24, unless `page` is given | `list_releases(publication_identifier=None, *, publication_id=None, since=None, until=None, page=None)`, one of the first two | `usda_esmis_list_releases` | alpha |
 | `esmis_api_release_findAll`, every publication's releases, pages walked from 0 down to `since` (to the first page whose newest release is dated more than 14 days before it), at most 24, unless `page` is given | `list_recent_releases(*, since=None, until=None, page=None)`, refused past 24 pages, so without `since`, and for a walk from a `since` before 2025-09-12 | `usda_esmis_list_recent_releases` | alpha |
 | `esmis_api_release_findById` | `get_release(release_id)`, each file's URL in its answer, `Release.release_files()` their names and formats | `usda_esmis_get_release` | alpha |
 | `esmis_api_release_findById`, then the file | `download_release_file(release_id, *, dest, format=None, name=None)`, a bulk task: `dest` required, the file chosen by `format`, `name` or both | none, Python only | alpha |
