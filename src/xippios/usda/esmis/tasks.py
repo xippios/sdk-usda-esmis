@@ -72,6 +72,7 @@ What every task follows:
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime, timedelta
 from os import PathLike
+from typing import cast
 from urllib.parse import quote
 
 from pydantic import TypeAdapter, ValidationError
@@ -262,10 +263,20 @@ def _key(
 ) -> str | int:
     """What names a record that two arguments can name: the text as given, or the number.
 
+    The text stands first and is the one argument a caller passes by position, as 0.4.0 took
+    it there, so a number in its place is refused, never read as the number: a number goes by
+    its keyword alone (https://github.com/xippios/sdk-usda-esmis/issues/88).
+
     Raises:
-        InvalidRequestError: Neither of the two is given, or both are, or the number is none,
-            each before any request.
+        InvalidRequestError: The text is no text, neither of the two is given, both are, or
+            the number is none, each before any request.
     """
+    if text is not None and not isinstance(cast(object, text), str):  # a caller mypy refuses
+        raise InvalidRequestError(
+            f"{text_param} ({text!r}) is not a text. {NOTHING_SENT} A number goes by its name, "
+            f"{number_param}.",
+            source=SOURCE,
+        )
     if number is None and text is not None:
         return text
     if text is None and number is not None:
