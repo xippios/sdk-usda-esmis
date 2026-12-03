@@ -4,12 +4,13 @@
 
 Each task has a live smoke test, keyless, paced by the client at 30 requests a minute:
 ``list_agencies``, ``get_agency`` (WAOB by its acronym and by its number),
-``list_publications``, ``search_publications`` (one short page), ``get_publication``,
-``list_releases`` (page 0), ``list_recent_releases`` (page 0, whose last release has the
-lower id), ``get_release`` (with its files' links) and ``download_release_file``; one more
-test checks that page 0 of a publication's releases
-runs newest first, so its first row is the latest release. Each checks the shape of what
-ESMIS answers today, never a value that changes with the next release.
+``list_publications``, ``list_publication_details`` (WAOB's publications, one short page,
+and page 0 of every publication, from the cache), ``search_publications`` (one short page),
+``get_publication``, ``list_releases`` (page 0), ``list_recent_releases`` (page 0, whose last
+release has the lower id), ``get_release`` (with its files' links) and
+``download_release_file``; one more test checks that page 0 of a publication's releases runs
+newest first, so its first row is the latest release. Each checks the shape of what ESMIS
+answers today, never a value that changes with the next release.
 ``list_publications`` sends nothing: its test compares the packaged table's size with
 upstream's count today, read from page 0 of ``esmis_api_publication_findAll``. The download
 fetches the current WASDE ``.txt``, named by ``name=`` from the latest release, row 0 of
@@ -20,18 +21,21 @@ Beyond page 0 and a good answer (https://github.com/xippios/sdk-usda-esmis/issue
 release list is walked from a ``since`` on its page 1, so that the walk keeps a release of a
 second page and ends by its own rule; an unknown release id, an unknown identifier and one
 carrying ``/`` are refused as the tasks say, and one with a space is found; and one older
-WASDE ``.txt`` is downloaded from its hashed path. The order of each list past the pages its
-walk reads here, by which the walk ends, is held offline on the recorded pages. Publication
+WASDE ``.txt`` is downloaded from its hashed path. The order by which a walk of WASDE's
+releases ends is checked over its pages 0 to 4
+(https://github.com/xippios/sdk-usda-esmis/issues/78), and the order past them, and that of
+the catalog past its first pages, is held offline on the recorded pages. Publication
 654, whose one identifier holds a ``/``, and its releases are read by its number
 (https://github.com/xippios/sdk-usda-esmis/issues/22).
 
-The run sends about 23 requests, counted from the calls, a path read twice once: one each
-for the agencies, the publications' count, the search, the publication, WASDE's page 0, the
+The run sends 26 or 27 requests, counted from the calls, a path read twice once: one each
+for the agencies, the publications' count, which ``list_publication_details``'s page 0 reads
+again from the cache, WAOB's publications, the search, the publication, WASDE's page 0, the
 catalog's page 0 and the October 2026 WASDE, two for the latest WASDE's file, two for
-WASDE's pages 1 and 2, two or three for the catalog's pages from 1 on, as many as the
-releases of two weeks before page 1's newest fill, three for the refusals, one for the
-identifier with a space, two for the older file, two for WAOB by each key and two for
-publication 654 and its releases.
+WASDE's pages 1 and 2, two for its pages 3 and 4, two or three for the catalog's pages from 1
+on, as many as the releases of two weeks before page 1's newest fill, three for the refusals,
+one for the identifier with a space, two for the older file, two for WAOB by each key and two
+for publication 654 and its releases: at most 108 attempts with the client's four each.
 
 The two packaged tables are held against upstream so: the agency table by core's nightly
 comparison, which fetches it through ``api.agency_find_all`` and compares it by acronym
@@ -45,6 +49,7 @@ lifetime, so the run sends fewer requests than its calls.
 
 import re
 from datetime import date
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -130,6 +135,24 @@ async def test_list_publications_live() -> None:
     assert packaged.meta.endpoint == "esmis_api_publication_findAll"
 
 
+async def test_list_publication_details_live() -> None:
+    """An agency's publications whole, and page 0 of every publication, each with every field.
+
+    WAOB's list fills one short page, which ends the walk; page 0 of every publication comes
+    from the cache, read by ``test_list_publications_live`` before.
+    """
+    acronym, _ = WAOB
+    agency = await tasks.list_publication_details_async(agency_acronym=acronym)
+    assert agency.data
+    assert agency.meta.total == len(agency.data)
+    assert all(acronym in (p.publication_agency_export_1 or ()) for p in agency.data)
+    assert agency.meta.endpoint == "esmis_api_publication_findByAgency"
+    every = await tasks.list_publication_details_async(page=0)
+    assert len(every.data) == tasks.PAGE_SIZE
+    assert all(publication.agency_acronym for publication in every.data)
+    assert every.meta.endpoint == "esmis_api_publication_findAll"
+
+
 async def test_search_publications_live() -> None:
     result = await tasks.search_publications_async(WASDE)
     assert any(WASDE in publication.identifier for publication in result.data)
@@ -184,6 +207,21 @@ async def test_a_walk_of_a_publication_crosses_a_page_and_ends_by_since() -> Non
     assert all(printed_date(release) >= since for release in result.data)
     assert result.meta.total is not None
     assert result.meta.total > tasks.WALK_PAGES * tasks.PAGE_SIZE
+
+
+async def test_no_page_of_a_publication_lists_a_release_after_the_newest_of_one_before() -> None:
+    """The order by which a walk of ``list_releases`` from ``since`` ends, on WASDE's pages 0 to 4.
+
+    No page's newest release is dated after the newest of a page before it, so past the page
+    that ends a walk no page holds a release from ``since`` on (``docs/upstream/OBSERVED.md``,
+    "A publication's releases come newest first page by page"). Pages 0 to 2 come from the
+    cache, read by the walk before, and pages 3 and 4, which held older releases out of place
+    when they were recorded, are this test's two requests
+    (https://github.com/xippios/sdk-usda-esmis/issues/78).
+    """
+    pages = [await tasks.list_releases_async(WASDE, page=page) for page in range(5)]
+    newest = [max(printed_date(release) for release in page.data) for page in pages]
+    assert all(later <= earlier for earlier, later in pairwise(newest))
 
 
 async def test_list_recent_releases_live() -> None:
