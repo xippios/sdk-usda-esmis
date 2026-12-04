@@ -4,6 +4,75 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/) (pre-1.0: breaking changes bump the minor).
 
+## [0.4.1] - 2026-12-04
+
+### Added
+
+- `list_publication_details`, over MCP `usda_esmis_list_publication_details`, reads the
+  publications live with every field of `Publication`, the keywords, the description and the
+  coming release times among them: an agency's list whole,
+  `list_publication_details(agency_acronym="WAOB")`, or one page of any list,
+  `list_publication_details(page=0)`. A walk of more than 24 pages, as every publication's
+  is, is refused after its first request, naming `page`, and an acronym that the packaged
+  agency table lacks before any request. (https://github.com/xippios/sdk-usda-esmis/issues/23,
+  https://github.com/xippios/sdk-usda-esmis/issues/88)
+- `list_publications` takes `status`, `frequency` and `resource_type`, which keep the rows
+  whose column equals the value, `list_publications(status="Active")`, still without a
+  request. A value that the column never holds raises `UnknownCode` naming every value it
+  holds, and the note of the MCP tool's cap names the three.
+  (https://github.com/xippios/sdk-usda-esmis/issues/41)
+- `get_release` and `download_release_file` take a release's `id` as it came out,
+  `get_release(release.id)`, beside the number, and `publication_id` and `agency_id` take both
+  forms too. `meta.request` holds the number whichever went in, and a text that is no number is
+  refused before any request. (https://github.com/xippios/sdk-usda-esmis/issues/30)
+- `get_agency`, over MCP `usda_esmis_get_agency`, returns one agency by its acronym,
+  `get_agency("WAOB")`, or by its number, `get_agency(agency_id=3)`. An acronym that the
+  packaged agency table lacks raises `UnknownCode` before any request, and a number that ESMIS
+  does not know `NotFoundError`. (https://github.com/xippios/sdk-usda-esmis/issues/24,
+  https://github.com/xippios/sdk-usda-esmis/issues/88)
+- `get_publication` and `list_releases` take `publication_id`, a publication's number, in place
+  of one of its identifiers: `get_publication(publication_id=1443)`. It opens the 95 of ESMIS's
+  2,522 publications that no identifier names alone, 94 whose every identifier another
+  publication shares and publication 654, whose one identifier holds a `/`, and lists a
+  publication's own releases without the other's. A call with none or both of the two is
+  refused before any request. (https://github.com/xippios/sdk-usda-esmis/issues/22,
+  https://github.com/xippios/sdk-usda-esmis/issues/88)
+
+### Changed
+
+- The tests of `get_publication` and `list_releases` check that the empty identifier is sent as
+  0.4.0 sent it, through Python, the MCP tool and the HTTP route, and assert that request alone.
+  No answer is served for it, since its path holds no segment for the identifier and no
+  recording shows what ESMIS answers there. A caller sees no change.
+  (https://github.com/xippios/sdk-usda-esmis/issues/105)
+- The tests that hand a recorded body straight to a parser, `tests/test_api.py` through its
+  helper `recorded_body` and `tests/test_refresh_reference.py` through `recorded_page`, say
+  that the body is an input of the test and no answer from ESMIS, as sdk-core's conventions
+  §10 have it. A caller sees no change. (https://github.com/xippios/sdk-usda-esmis/issues/96)
+- The refusal of an identifier that two publications share and that of an identifier carrying
+  `/` name `publication_id`, the first with both numbers, where they named
+  `search_publications` and the publication's other identifiers. Both stay
+  `InvalidRequestError`. (https://github.com/xippios/sdk-usda-esmis/issues/22)
+- `list_recent_releases` says that a walk reaches about a year back, where it estimated
+  eleven months. The 24 pages read on one day, as many as one walk reads, held no release
+  dated after the newest of an earlier page, so the walk's tolerance stays at 14 days
+  (`docs/upstream/OBSERVED.md`, "`/release/findAll` lists the highest id first"). What the
+  tool sends and answers is unchanged.
+  (https://github.com/xippios/sdk-usda-esmis/issues/29)
+- The nightly live run walks both release lists across a page to the page that ends them,
+  meets an unknown release id, an unknown identifier and an identifier carrying `/`, finds
+  one with a space, and downloads one older file from its hashed path, where each live call
+  asked for page 0 or one good answer. It also reads a publication and its releases by number
+  and a second publication by number, an agency by each of its keys and an agency's
+  publications, and checks the order of WASDE's releases over its pages 0 to 4, 27 or 28
+  requests in place of 9.
+  (https://github.com/xippios/sdk-usda-esmis/issues/31,
+  https://github.com/xippios/sdk-usda-esmis/issues/22,
+  https://github.com/xippios/sdk-usda-esmis/issues/24,
+  https://github.com/xippios/sdk-usda-esmis/issues/23,
+  https://github.com/xippios/sdk-usda-esmis/issues/78,
+  https://github.com/xippios/sdk-usda-esmis/issues/103)
+
 ## [0.4.0] - 2026-11-28
 
 ### Added
