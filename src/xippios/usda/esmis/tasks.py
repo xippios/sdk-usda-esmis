@@ -59,7 +59,9 @@ What every task follows:
   lists stop after the first page whose newest release is dated before ``since``
   (``_newest_before``), ``list_recent_releases`` more than ``ORDER_TOLERANCE`` before it;
   ``list_recent_releases`` walks only from a ``since`` on or after ``CATALOG_ORDER_SINCE``
-  and refuses an older ``since`` before any request.
+  and refuses an older ``since`` before any request. A walk keeps a row that two pages list
+  once: a publication is told by its ``id``, a release by its ``id`` and its
+  ``agency_acronym`` (``_release_row``), since ESMIS prints it once for each agency.
 - A refusal before the first request says that nothing was sent, and one after a request
   says what was sent (conventions §5; sdk-core ADR-0045, amendment 2026-11-24).
 - Release times: ``meta.vintage`` is the release id as printed (``"796099"``). The two
@@ -465,13 +467,19 @@ def _newest_before(bound: date) -> Callable[[Sequence[Release]], bool]:
     return last
 
 
-def _release_id(release: Release) -> str:
-    """What tells two releases apart in a walk: a release that two pages list is kept once."""
-    return release.id
+def _release_row(release: Release) -> tuple[str, str]:
+    """What tells two rows of a release list apart in a walk: the release's id and its agency.
+
+    ESMIS prints a release once for each agency acronym of its publication, the rows alike but
+    for ``agency_acronym`` (``docs/upstream/OBSERVED.md``, "An identifier that two publications
+    share answers both"). So a walk keeps every row of a release, as its page does, and a row
+    that two pages list once (https://github.com/xippios/sdk-usda-esmis/issues/110).
+    """
+    return release.id, release.agency_acronym
 
 
 def _publication_id(publication: Publication) -> str:
-    """What tells two publications apart in a walk, as ``_release_id`` does for releases."""
+    """What tells two publications apart in a walk: one that two pages list is kept once."""
     return publication.id
 
 
@@ -883,15 +891,16 @@ async def list_releases_async(
     ``since`` the walk stops after the first page whose newest release is dated before it;
     without it a publication of more than 24 pages, WASDE's 29 among them, is refused after
     its first request, naming ``page``. ``since`` and ``until`` keep the releases whose
-    printed date lies between them, both included. An identifier ESMIS does not know gives
-    the empty list with ``meta.total`` 0 and a note that says so. ``meta.total`` is
-    upstream's count before the date filter.
+    printed date lies between them, both included. A release that ESMIS prints for several
+    agencies is a row for each, alike but for ``agency_acronym``. ``meta.total`` is
+    upstream's count of rows before the date filter.
 
     Args:
         publication_identifier: One of a publication's ``identifier`` values without ``/``,
             e.g. ``"wasde"``, ``"CropProg"`` (``esmis_api_release_findByIdentifier``); for a
             publication without one, ``publication_id``. Of one that two publications share, as
-            ``"AMS_1045"`` is, ESMIS lists the releases of both together.
+            ``"AMS_1045"`` is, ESMIS lists the releases of both together. An identifier ESMIS
+            does not know gives the empty list with ``meta.total`` 0 and a note that says so.
         publication_id: A publication's ``id``, as a number or as its text, e.g. ``1659`` or
             ``"1659"`` (WASDE), ``654``, in place of ``publication_identifier`` and never
             beside it: the publication's own releases alone (``esmis_api_release_findByPubId``).
@@ -933,7 +942,7 @@ async def list_releases_async(
             most=WALK_PAGES,
             paging="page",
             stop=None if since is None else _newest_before(since),
-            key=_release_id,
+            key=_release_row,
             source=SOURCE,
         )
     notes = [_no_release(key)] if total == 0 and isinstance(key, str) else []
@@ -955,16 +964,17 @@ async def list_recent_releases_async(
     days before ``since``, and ``meta.notes`` names the rule that ended the walk: at most 24
     requests, 96 attempts with the client's retries, about a year back.
     A walk that needs more, and one without ``since``, is refused, naming ``page``; one
-    from a ``since`` before 2025-09-12, ESMIS's migration, before any request, and
-    ``list_releases`` serves one publication's older releases. ``since`` and ``until``
-    keep the releases whose printed date lies between them, both included, ESMIS's test
-    releases among them (identifier ``"test"``, title ``"Test DDO"``). ``meta.total`` is
-    upstream's count of every release.
+    from a ``since`` before 2025-09-12, ESMIS's migration, before any request. ``since`` and
+    ``until`` keep the releases whose printed date lies between them, both included, ESMIS's
+    test releases among them (identifier ``"test"``, title ``"Test DDO"``). A release that
+    ESMIS prints for several agencies is a row for each, alike but for ``agency_acronym``.
+    ``meta.total`` is upstream's count of every row.
 
     Args:
         since: The earliest release date to keep, e.g. ``2026-10-20`` (a date); without
-            ``page`` the walk stops by it, and it must be on or after ``2025-09-12``.
-            ``None`` (the default) walks without a stop, which the bound refuses.
+            ``page`` the walk stops by it, and it must be on or after ``2025-09-12``:
+            ``list_releases`` serves one publication's older releases. ``None`` (the
+            default) walks without a stop, which the bound refuses.
         until: The latest release date to keep, e.g. ``2026-10-23`` (a date); ``None``
             (the default) keeps every one up to the newest. It bounds nothing of the walk.
         page: A 0-based page of 25, e.g. ``0`` for the 25 newest catalogued releases;
@@ -1012,7 +1022,7 @@ async def list_recent_releases_async(
         most=WALK_PAGES,
         paging="page",
         stop=None if rule is None else stop,
-        key=_release_id,
+        key=_release_row,
         source=SOURCE,
     )
     if ended:

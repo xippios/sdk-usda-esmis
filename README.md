@@ -73,7 +73,10 @@ identifiers and its `id`, and
 `list_releases("wasde", since=date(2026, 1, 1))` its releases since a date, in ESMIS's
 order, to the first page whose newest release is dated before it.
 `list_recent_releases(since=date(2026, 10, 20))` lists what USDA released across every
-publication since a date, latest catalogued first. A walk of pages sends at most 24
+publication since a date, latest catalogued first. Both release lists answer a release once
+for each agency that ESMIS prints it for, in a walk as on a page:
+`list_releases(publication_id=1443)` holds release 794730 for `AMS-DA` and for `AMS`, two
+rows with one `id`. A walk of pages sends at most 24
 requests, in Python and over MCP alike, and one that needs more is refused and returns
 nothing, naming `page`: after its first request where upstream's count shows it, as for
 `list_releases("wasde")` without `since`, WASDE's releases filling 29 pages, and
