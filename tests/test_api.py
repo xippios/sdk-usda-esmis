@@ -597,50 +597,76 @@ def test_classify_keys_the_slash_refusal_on_both_sides() -> None:
     )
 
 
-def refused_network(request: httpx.Request) -> httpx.Response:
-    """HTTP 403 with the gateway's page of HTML, the answer to a network it does not admit.
-
-    NOT RECORDED: no recording holds the page. It is composed from what
-    ``docs/upstream/OBSERVED.md`` notes of it, "The gateway answers a network it does not admit
-    with HTTP 403": its doctype, its language and its title, closed where the note's evidence
-    cuts it (conventions §10, kind 2).
-    """
-    page = (
-        '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8" />\n'
-        "<title>Agricultural Research Service - HTTP</title>\n</head>\n</html>\n"
-    )
-    return httpx.Response(403, html=page, request=request)
-
-
 async def test_a_network_the_gateway_refuses_is_no_rejected_key(
-    respx_mock: respx.MockRouter,
+    replay_fixture: ReplayFixture,
 ) -> None:
-    """The gateway's 403 stays core's ``AuthError``, whose message says that the gateway refused
-    the request and that the API takes no key, in place of the page's first words."""
-    route = respx_mock.get(f"{API}/release/findByIdentifier/wasde").mock(
-        side_effect=refused_network
-    )
+    """The gateway's recorded 403 stays core's ``AuthError``, whose message says that the gateway
+    refused the request and that the API takes no key, in place of the page's first words."""
+    route = replay_fixture("release_find_by_id", "refused_network")
     with pytest.raises(AuthError) as info:
-        await api.release_find_by_identifier("wasde", page=0)
+        await api.release_find_by_id(95621)
     assert str(info.value) == (
-        "ESMIS's gateway refused GET /api/v1/release/findByIdentifier/wasde with HTTP 403. The "
-        "API takes no key, so no credential was rejected: the gateway does not admit every "
+        "ESMIS's gateway refused GET /api/v1/release/findById/95621 with HTTP 403. The API "
+        "takes no key, so no credential was rejected: the gateway does not admit every "
         "network, and the same request may be answered from another one."
     )
     assert type(info.value) is AuthError
     assert (info.value.status, info.value.source) == (403, SOURCE)
-    assert sent_urls(route) == [f"{API}/release/findByIdentifier/wasde?page=0"]
+    assert sent_urls(route) == [f"{API}/release/findById/95621"]
 
 
-def test_classify_tells_a_refused_file_as_a_refused_call() -> None:
-    """The rule reads the status alone, so a 403 at a file's address, outside ``/api/v1/``, has
-    the same message."""
-    error = classify(refused_network(httpx.Request("GET", WASDE_FILES[1])))
+def test_classify_maps_the_recorded_403_whatever_the_path() -> None:
+    """The gateway stands before the whole host, so a file's address, outside ``/api/v1/``, has
+    the message of an operation's."""
+    fixture = load_fixture(FIXTURES / "release_find_by_id" / "refused_network.json")
+    refused = response_from_fixture(fixture)
+    error = classify(refused)
+    assert type(error) is AuthError
+    assert str(error).startswith(f"ESMIS's gateway refused {request_description(refused)} with")
+    # NOT RECORDED: the recorded 403 of refused_network.json at a file's address, behind the
+    # same gateway (conventions §10, kind 3).
+    refused_file = httpx.Response(
+        403,
+        headers=fixture.response.headers,
+        content=fixture.response.content,
+        request=httpx.Request("GET", WASDE_FILES[1]),
+    )
+    error = classify(refused_file)
     assert type(error) is AuthError
     assert str(error).startswith(
         "ESMIS's gateway refused GET /sites/default/release-files/796099/wasde1026.txt with "
         "HTTP 403. The API takes no key"
     )
+
+
+def test_classify_keys_the_refused_network_on_the_gateways_header() -> None:
+    """The ``server`` header tells who answers: the same page from the server that every answer
+    of ESMIS's own names is left to core."""
+    fixture = load_fixture(FIXTURES / "release_find_by_id" / "refused_network.json")
+    # NOT RECORDED: the recorded 403 of refused_network.json with its server header replaced, a
+    # form upstream was not seen to send (conventions §10, kind 4).
+    from_esmis = httpx.Response(
+        403,
+        headers={**dict(fixture.response.headers), "server": "Apache"},
+        content=fixture.response.content,
+        request=httpx.Request("GET", fixture.request.url),
+    )
+    assert classify(from_esmis) is None
+
+
+async def test_a_403_of_another_cause_keeps_upstreams_words(respx_mock: respx.MockRouter) -> None:
+    """A 403 that the gateway did not send is core's ``AuthError``, which quotes the answer.
+
+    NOT RECORDED: a 403 of ESMIS's own, of no shape upstream sends, to show that classify leaves
+    it to core (conventions §10, kind 5).
+    """
+    respx_mock.get(f"{API}/release/findById/95621").respond(
+        403, headers={"server": "Apache"}, json={"message": "Access denied"}
+    )
+    with pytest.raises(AuthError) as info:
+        await api.release_find_by_id(95621)
+    assert "Access denied" in str(info.value)
+    assert "gateway" not in str(info.value)
 
 
 async def test_publication_search(replay_fixture: ReplayFixture) -> None:
