@@ -78,11 +78,11 @@ where it changes them.
   GET operations) is the reference for operation names, paths, parameters and schema
   names. Where the live API answers differently, the wire wins for types, and
   `models.py` and `tests/fixtures/` show it. What ESMIS does that the document does not
-  state stands in `docs/upstream/OBSERVED.md` once, each note with the probe that showed
-  it: the wire's types, the absence answers, the identifiers with a `/` or of two
-  publications, the pages, the order of the catalog, the release times, the files, the
-  cache headers and the test releases. This section holds what the package does with it
-  and cites a note by its heading.
+  state stands in `docs/upstream/OBSERVED.md` once, each note with the probe or the run
+  that showed it: the wire's types, the absence answers, the gateway's refusal of a
+  network, the identifiers with a `/` or of two publications, the pages, the order of the
+  catalog, the release times, the files, the cache headers and the test releases. This
+  section holds what the package does with it and cites a note by its heading.
 - **Wrappers.** Every operation sits under `/api/v1/` on `https://esmis.nal.usda.gov`. A
   module and its function are the operationId snake_cased without the constant
   `esmis_api_` prefix (`esmis_api_release_findByPubId` is `api.release_find_by_pub_id`),
@@ -133,7 +133,13 @@ where it changes them.
   `get_agency`'s `NotFoundError`. The web server's HTML 404 for a path with `%2F` is
   `InvalidRequestError`, whose message names `publication_id`, which opens every
   publication, 654 among them, whose one identifier holds a `/` ("An identifier carrying
-  `/` cannot be looked up"), and `list_publications`, which lists the numbers. A task of two
+  `/` cannot be looked up"), and `list_publications`, which lists the numbers. The gateway's
+  HTTP 403 to a network that it does not admit is `AuthError`, the class that core gives the
+  status, under the package's own message: the gateway refused the request, and the API takes
+  no key, so no credential was rejected ("The gateway answers a network it does not admit with
+  HTTP 403"). The rule keys on the answer's `server` header, which names the gateway where
+  ESMIS's own recorded answers name `Apache`, and reads neither the body nor the path. Any
+  other 403 is core's, whose message quotes upstream's words. A task of two
   keys refuses none or both before any request (`tasks._key`), and so a first argument that
   is no text, as a number by position is, and a number given as a text that is no number
   (`tasks._number`).
@@ -145,14 +151,20 @@ where it changes them.
   with the offset dropped (`.replace(tzinfo=None)`, the printed wall-clock time, never
   converted) and `published_at_naive=True` (sdk-core ADR-0041, decision 2); the list tasks
   leave it empty. `meta.vintage` is the release id.
-- **Tasks.** Ten, `tasks.__all__`. `xippios-usda-wasde` 0.3.0 calls
-  `list_releases_async("wasde", since=..., until=...)` and
-  `list_releases_async("wasde", page=0)`, whose row 0 it takes for the latest release, and
-  `download_release_file_async(int(release.id), format=..., dest=...)`, its scripts
-  `get_release_async` and `name=` too; it reads `WALK_PAGES`, `Release`,
-  `Release.release_files()` and `ReleaseFile` (sdk-core ADR-0021) and the `meta.endpoint`
-  `esmis_api_release_findByIdentifier`, and matches the opening words of core's refusal of a
-  walk, `the walk needs more than`, as text; a change of what it calls or reads breaks it.
+- **Tasks.** Ten, `tasks.__all__`. `xippios-usda-wasde` 0.3.1 calls
+  `list_releases_async("wasde", since=..., until=...)`,
+  `list_releases_async("wasde", page=0)`, whose row 0 it takes for the latest release,
+  `get_release_async(release_id)` and
+  `download_release_file_async(int(release.id), name=..., dest=...)`, its scripts `format=`
+  and a later `page` too. It reads `WALK_PAGES`, the `id`, `release_datetime`, `identifier`,
+  `title` and `release_files()` of a `Release`, and the `name` and `format` of a
+  `ReleaseFile`, which its own model of a release holds in `files` (sdk-core ADR-0021). Of
+  `meta` it reads the `retrieved_at` of a list, of a release and of a download, the
+  `endpoint` (`esmis_api_release_findByIdentifier`) and the `total` of a list, and the
+  `endpoint`, the `published_at`, the `published_at_naive` and the `url` in `request` of a
+  download, whose `data.retrieved_at` its scripts read. It matches the opening words of
+  core's refusal of a walk, `the walk needs more than`, as text. A change of what it calls or
+  reads breaks it.
   What identifies a record is positional, in the order of upstream's path, and every other
   argument is keyword-only (https://github.com/xippios/sdk-usda-esr/issues/60, part 1), a
   number in place of an identifier or an acronym among them
@@ -185,7 +197,10 @@ where it changes them.
   packaged table counts 2,008 for AMS, more than a walk reads, 2,007 of them listing AMS
   beside one of its programs, and 371 for NASS and 121 for ERS, and what
   `esmis_api_publication_findByAgency` counts for a parent acronym no recording shows. Each
-  walk drops a release or a publication that two pages list, and refuses a page whose
+  walk keeps once a row that two pages list, a publication told by its `id` and a release by
+  its `id` and its `agency_acronym` (`tasks._release_row`), so it answers a release once for
+  each agency that ESMIS prints it for, as a page does
+  (https://github.com/xippios/sdk-usda-esmis/issues/110). It refuses a page whose
   `pager.items_per_page` is not 25 (https://github.com/xippios/sdk-usda-esmis/issues/27), and
   `list_recent_releases` names in `meta.notes` the rule that ended its walk.
   `list_recent_releases` walks only from a `since` on or after
