@@ -156,11 +156,15 @@ where it changes them.
   `list_releases_async("wasde", page=0)`, whose row 0 it takes for the latest release,
   `get_release_async(release_id)` and
   `download_release_file_async(int(release.id), name=..., dest=...)`, its scripts `format=`
-  and a later `page` too; it reads `WALK_PAGES`, `Release`, `Release.release_files()` and
-  `ReleaseFile` (sdk-core ADR-0021), the `meta.endpoint`
-  `esmis_api_release_findByIdentifier` and the `url` in a download's `meta.request`, and
-  matches the opening words of core's refusal of a walk, `the walk needs more than`, as
-  text; a change of what it calls or reads breaks it.
+  and a later `page` too. It reads `WALK_PAGES`, the `id`, `release_datetime`, `identifier`,
+  `title` and `release_files()` of a `Release`, and the `name` and `format` of a
+  `ReleaseFile`, which its own model of a release holds in `files` (sdk-core ADR-0021). Of
+  `meta` it reads the `retrieved_at` of a list, of a release and of a download, the
+  `endpoint` (`esmis_api_release_findByIdentifier`) and the `total` of a list, and the
+  `endpoint`, the `published_at`, the `published_at_naive` and the `url` in `request` of a
+  download, whose `data.retrieved_at` its scripts read. It matches the opening words of
+  core's refusal of a walk, `the walk needs more than`, as text. A change of what it calls or
+  reads breaks it.
   What identifies a record is positional, in the order of upstream's path, and every other
   argument is keyword-only (https://github.com/xippios/sdk-usda-esr/issues/60, part 1), a
   number in place of an identifier or an acronym among them
