@@ -78,11 +78,11 @@ where it changes them.
   GET operations) is the reference for operation names, paths, parameters and schema
   names. Where the live API answers differently, the wire wins for types, and
   `models.py` and `tests/fixtures/` show it. What ESMIS does that the document does not
-  state stands in `docs/upstream/OBSERVED.md` once, each note with the probe that showed
-  it: the wire's types, the absence answers, the identifiers with a `/` or of two
-  publications, the pages, the order of the catalog, the release times, the files, the
-  cache headers and the test releases. This section holds what the package does with it
-  and cites a note by its heading.
+  state stands in `docs/upstream/OBSERVED.md` once, each note with the probe or the run
+  that showed it: the wire's types, the absence answers, the gateway's refusal of a
+  network, the identifiers with a `/` or of two publications, the pages, the order of the
+  catalog, the release times, the files, the cache headers and the test releases. This
+  section holds what the package does with it and cites a note by its heading.
 - **Wrappers.** Every operation sits under `/api/v1/` on `https://esmis.nal.usda.gov`. A
   module and its function are the operationId snake_cased without the constant
   `esmis_api_` prefix (`esmis_api_release_findByPubId` is `api.release_find_by_pub_id`),
@@ -133,7 +133,13 @@ where it changes them.
   `get_agency`'s `NotFoundError`. The web server's HTML 404 for a path with `%2F` is
   `InvalidRequestError`, whose message names `publication_id`, which opens every
   publication, 654 among them, whose one identifier holds a `/` ("An identifier carrying
-  `/` cannot be looked up"), and `list_publications`, which lists the numbers. A task of two
+  `/` cannot be looked up"), and `list_publications`, which lists the numbers. The gateway's
+  HTTP 403 to a network that it does not admit is `AuthError`, the class that core gives the
+  status, under the package's own message: the gateway refused the request, and the API takes
+  no key, so no credential was rejected ("The gateway answers a network it does not admit with
+  HTTP 403"). The rule keys on the answer's `server` header, which names the gateway where
+  ESMIS's own recorded answers name `Apache`, and reads neither the body nor the path. Any
+  other 403 is core's, whose message quotes upstream's words. A task of two
   keys refuses none or both before any request (`tasks._key`), and so a first argument that
   is no text, as a number by position is, and a number given as a text that is no number
   (`tasks._number`).
@@ -185,7 +191,10 @@ where it changes them.
   packaged table counts 2,008 for AMS, more than a walk reads, 2,007 of them listing AMS
   beside one of its programs, and 371 for NASS and 121 for ERS, and what
   `esmis_api_publication_findByAgency` counts for a parent acronym no recording shows. Each
-  walk drops a release or a publication that two pages list, and refuses a page whose
+  walk keeps once a row that two pages list, a publication told by its `id` and a release by
+  its `id` and its `agency_acronym` (`tasks._release_row`), so it answers a release once for
+  each agency that ESMIS prints it for, as a page does
+  (https://github.com/xippios/sdk-usda-esmis/issues/110). It refuses a page whose
   `pager.items_per_page` is not 25 (https://github.com/xippios/sdk-usda-esmis/issues/27), and
   `list_recent_releases` names in `meta.notes` the rule that ended its walk.
   `list_recent_releases` walks only from a `since` on or after
