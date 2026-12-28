@@ -90,7 +90,8 @@ def _slash_refused(response: httpx.Response) -> bool:
 
 GATEWAY_SERVER = "Microsoft-Azure-Application-Gateway"
 """How the gateway in front of ESMIS names itself in the ``server`` header of an answer of its
-own, the version after it left aside; the answers of ESMIS's own name ``Apache`` there."""
+own, the version after it left aside; the recorded answers of ESMIS's own name ``Apache``
+there."""
 
 
 def _network_refused(response: httpx.Response) -> bool:
@@ -135,9 +136,10 @@ def classify(response: httpx.Response) -> XippiosError | None:
       ``docs/upstream/OBSERVED.md``, "The gateway answers a network it does not admit with
       HTTP 403"), and core's message, which quotes the page's first words, reads as a rejected
       key, though the API takes none. The rule keys on the ``server`` header, which names the
-      gateway, since ESMIS's own answers name ``Apache`` there: any other 403 is core's, which
-      quotes upstream's words. It reads neither the body nor the path, since the gateway stands
-      before the whole host, a file's address included.
+      gateway, since ESMIS's own recorded answers name ``Apache`` there: any other 403 is
+      core's, which quotes upstream's words. It reads neither the body nor the path, so a
+      403 under that header has this message at any address. What the gateway answers at a
+      file's address is not known, since no recording shows it (the same note).
 
     Everything else falls through to core's status mapping, and ``None`` is returned: the
     lookups by name answer an unknown acronym or identifier with HTTP 200 and nothing
