@@ -151,14 +151,16 @@ where it changes them.
   with the offset dropped (`.replace(tzinfo=None)`, the printed wall-clock time, never
   converted) and `published_at_naive=True` (sdk-core ADR-0041, decision 2); the list tasks
   leave it empty. `meta.vintage` is the release id.
-- **Tasks.** Ten, `tasks.__all__`. `xippios-usda-wasde` 0.3.0 calls
-  `list_releases_async("wasde", since=..., until=...)` and
-  `list_releases_async("wasde", page=0)`, whose row 0 it takes for the latest release, and
-  `download_release_file_async(int(release.id), format=..., dest=...)`, its scripts
-  `get_release_async` and `name=` too; it reads `WALK_PAGES`, `Release`,
-  `Release.release_files()` and `ReleaseFile` (sdk-core ADR-0021) and the `meta.endpoint`
-  `esmis_api_release_findByIdentifier`, and matches the opening words of core's refusal of a
-  walk, `the walk needs more than`, as text; a change of what it calls or reads breaks it.
+- **Tasks.** Ten, `tasks.__all__`. `xippios-usda-wasde` 0.3.1 calls
+  `list_releases_async("wasde", since=..., until=...)`,
+  `list_releases_async("wasde", page=0)`, whose row 0 it takes for the latest release,
+  `get_release_async(release_id)` and
+  `download_release_file_async(int(release.id), name=..., dest=...)`, its scripts `format=`
+  and a later `page` too; it reads `WALK_PAGES`, `Release`, `Release.release_files()` and
+  `ReleaseFile` (sdk-core ADR-0021), the `meta.endpoint`
+  `esmis_api_release_findByIdentifier` and the `url` in a download's `meta.request`, and
+  matches the opening words of core's refusal of a walk, `the walk needs more than`, as
+  text; a change of what it calls or reads breaks it.
   What identifies a record is positional, in the order of upstream's path, and every other
   argument is keyword-only (https://github.com/xippios/sdk-usda-esr/issues/60, part 1), a
   number in place of an identifier or an acronym among them
