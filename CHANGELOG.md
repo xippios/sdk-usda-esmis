@@ -4,6 +4,37 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/) (pre-1.0: breaking changes bump the minor).
 
+## [0.4.2] - 2026-12-28
+
+### Changed
+
+- The docstring of `classify` and two tests on HTTP 403 say only what was recorded: what ESMIS's
+  gateway answers at a file's address stays open, as `docs/upstream/OBSERVED.md` has it, and the
+  test of a 403 that the gateway did not send serves a recorded answer changed in memory. No code
+  of the package changes, so a caller sees no change.
+  (https://github.com/xippios/sdk-usda-esmis/issues/122,
+  https://github.com/xippios/sdk-usda-esmis/issues/123)
+- `CLAUDE.md` says what the package now does in two places: a walk of `list_releases` or
+  `list_recent_releases` answers a release once for each agency that ESMIS prints it for, and
+  the gateway's HTTP 403 to a network that it does not admit is `AuthError` under the
+  package's own message. It also names what `xippios-usda-wasde` 0.3.1 calls and reads of this
+  package, where it named 0.3.0. This entry changes the text alone, so a caller sees no change
+  by it. (https://github.com/xippios/sdk-usda-esmis/issues/115,
+  https://github.com/xippios/sdk-usda-esmis/issues/121)
+- A call from a network that ESMIS's gateway does not admit raises an `AuthError` that says so:
+  the gateway refused the request with HTTP 403 and the API takes no key, where the message
+  quoted a page of HTML and read as a rejected key. The error's class and its `status` stay, so
+  no `except` changes, and `docs/upstream/OBSERVED.md` notes what was seen of the refusal.
+  (https://github.com/xippios/sdk-usda-esmis/issues/112)
+
+### Fixed
+
+- A walk of `list_releases` or `list_recent_releases` answers a release once for each agency
+  that ESMIS prints it for, as a call with `page` does: `list_releases(publication_id=1443)`
+  returns release 794730 for `AMS-DA` and for `AMS`. In 0.4.1 a walk kept the first of these
+  rows alone, and the release's other agency was lost. The rows of a release share its `id`, by
+  which a caller counts releases. (https://github.com/xippios/sdk-usda-esmis/issues/93)
+
 ## [0.4.1] - 2026-12-04
 
 ### Added
