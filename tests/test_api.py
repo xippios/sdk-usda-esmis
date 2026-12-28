@@ -616,15 +616,17 @@ async def test_a_network_the_gateway_refuses_is_no_rejected_key(
 
 
 def test_classify_maps_the_recorded_403_whatever_the_path() -> None:
-    """The gateway stands before the whole host, so a file's address, outside ``/api/v1/``, has
-    the message of an operation's."""
+    """The rule on the gateway's 403 reads no path, so the recorded refusal given a file's
+    address, outside ``/api/v1/``, has the message of an operation's. What the gateway answers
+    at a file's address is not known (``docs/upstream/OBSERVED.md``, "The gateway answers a
+    network it does not admit with HTTP 403")."""
     fixture = load_fixture(FIXTURES / "release_find_by_id" / "refused_network.json")
     refused = response_from_fixture(fixture)
     error = classify(refused)
     assert type(error) is AuthError
     assert str(error).startswith(f"ESMIS's gateway refused {request_description(refused)} with")
-    # NOT RECORDED: the recorded 403 of refused_network.json at a file's address, behind the
-    # same gateway (conventions §10, kind 3).
+    # NOT RECORDED: the recorded 403 of refused_network.json given a file's address in memory, a
+    # form upstream was not seen to send (conventions §10, kind 4).
     refused_file = httpx.Response(
         403,
         headers=fixture.response.headers,
@@ -640,8 +642,8 @@ def test_classify_maps_the_recorded_403_whatever_the_path() -> None:
 
 
 def test_classify_keys_the_refused_network_on_the_gateways_header() -> None:
-    """The ``server`` header tells who answers: the same page from the server that every answer
-    of ESMIS's own names is left to core."""
+    """The ``server`` header tells who answers: the same page from the server that every
+    recorded answer of ESMIS's own names is left to core."""
     fixture = load_fixture(FIXTURES / "release_find_by_id" / "refused_network.json")
     # NOT RECORDED: the recorded 403 of refused_network.json with its server header replaced, a
     # form upstream was not seen to send (conventions §10, kind 4).
@@ -657,14 +659,18 @@ def test_classify_keys_the_refused_network_on_the_gateways_header() -> None:
 async def test_a_403_of_another_cause_keeps_upstreams_words(respx_mock: respx.MockRouter) -> None:
     """A 403 that the gateway did not send is core's ``AuthError``, which quotes the answer.
 
-    NOT RECORDED: a 403 of ESMIS's own, of no shape upstream sends, to show that classify leaves
-    it to core (conventions §10, kind 5).
+    NOT RECORDED: the catalog's recorded 404 of an unknown id, ``release_find_by_id/unknown.json``,
+    at HTTP 403 and with words in its empty ``message``, both changed in memory, a form upstream
+    was not seen to send (conventions §10, kind 4).
     """
-    respx_mock.get(f"{API}/release/findById/95621").respond(
-        403, headers={"server": "Apache"}, json={"message": "Access denied"}
+    fixture = load_fixture(FIXTURES / "release_find_by_id" / "unknown.json")
+    respx_mock.get(fixture.request.url).respond(
+        403,
+        headers=fixture.response.headers,
+        json=json.loads(fixture.response.content) | {"message": "Access denied"},
     )
     with pytest.raises(AuthError) as info:
-        await api.release_find_by_id(95621)
+        await api.release_find_by_id(999999999)
     assert "Access denied" in str(info.value)
     assert "gateway" not in str(info.value)
 
