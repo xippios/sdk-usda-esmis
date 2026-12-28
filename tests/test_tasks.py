@@ -27,13 +27,14 @@ identifier that two publications share
 ``release_find_by_identifier/AMS_1045_2026_11_27_page0.json``), are what ``get_publication``
 refuses and what ``list_releases`` answers for it. Pages 0 to 7, 22 and 23 of every release,
 recorded on 2026-12-03 in one walk (``release_find_all/2026_12_03_page0.json`` and on), hold
-the order by which the walk of ``list_recent_releases`` ends, and the answers recorded that
-day for an identifier with a ``/`` and for one with a space (``with_slash.json`` and
-``with_space.json``) are the refusal and the two lookups. The answers recorded by a
-publication's number, 1659 on 2026-10-27 and 654, 1443 and 2064 on 2026-12-03
-(``publication_find_by_id`` and ``release_find_by_pub_id``), are what ``get_publication`` and
-``list_releases`` answer for a ``publication_id``. The download is checked by path,
-size and content type, never by what the file says (sdk-core ADR-0020).
+the order by which the walk of ``list_recent_releases`` ends. The last two of them print
+their releases for two agencies, and ``serve_as_the_whole_catalog`` serves their rows as a
+catalog of its own. The answers recorded that day for an identifier with a ``/`` and for one
+with a space (``with_slash.json`` and ``with_space.json``) are the refusal and the two
+lookups. The answers recorded by a publication's number, 1659 on 2026-10-27 and 654, 1443 and
+2064 on 2026-12-03 (``publication_find_by_id`` and ``release_find_by_pub_id``), are what
+``get_publication`` and ``list_releases`` answer for a ``publication_id``. The download is
+checked by path, size and content type, never by what the file says (sdk-core ADR-0020).
 """
 
 import importlib
@@ -176,6 +177,32 @@ SLASHED = f"{SPACED}/FDS"
 
 def printed_date(release: Release) -> date:
     return release.release_datetime.date()
+
+
+def rows_of(releases: Sequence[Release]) -> list[tuple[str, str]]:
+    """Each release's id with its agency, which tell apart the rows that ESMIS prints of it."""
+    return [(release.id, release.agency_acronym) for release in releases]
+
+
+def serve_as_the_whole_catalog(
+    respx_mock: respx.MockRouter, *pages: Sequence[dict[str, Any]]
+) -> list[respx.Route]:
+    """Serve ``pages``, each the ``results`` of one, as ``esmis_api_release_findAll``'s only ones.
+
+    NOT RECORDED: rows of the catalog's pages 22 and 23 as recorded on 2026-12-03, served as
+    its pages 0 and 1 under a pager changed in memory to count them alone, a form upstream was
+    not seen to send (conventions §10, kind 4). These two are the catalog's recorded pages
+    that print a release for two agencies, and a walk from page 0 reaches them only over
+    pages 8 to 21, which no recording holds.
+    """
+    total = sum(len(page) for page in pages)
+    counts = {"items_per_page": 25, "total_pages": len(pages), "total_results": total}
+    return [
+        respx_mock.get(ALL_RELEASES, params={"page": str(number)}).respond(
+            json={"results": page, "pager": {"current_page": number} | counts}
+        )
+        for number, page in enumerate(pages)
+    ]
 
 
 def dated_after_an_earlier_page(pages: Sequence[Sequence[Release]]) -> timedelta:
@@ -1094,6 +1121,20 @@ def test_list_releases_of_publication_654(replay_fixture: ReplayFixture) -> None
     assert sent_urls(route) == [f"{API}/release/findByPubId/654?page=0"]
 
 
+def test_a_walk_by_number_answers_a_release_once_for_each_agency_as_its_page_does(
+    replay_fixture: ReplayFixture,
+) -> None:
+    """Publication 1443's whole list is release 794730, which ESMIS prints for ``AMS-DA`` and
+    for ``AMS``: the walk answers both rows, as many as upstream counts, and ``page=0`` the
+    same two (https://github.com/xippios/sdk-usda-esmis/issues/93)."""
+    route = replay_fixture("release_find_by_pub_id", "1443_page0", match_params=["page"])
+    walked = tasks.list_releases(publication_id=1443)
+    assert rows_of(walked.data) == [("794730", "AMS-DA"), ("794730", "AMS")]
+    assert walked.meta.total == 2
+    assert walked.data == tasks.list_releases(publication_id=1443, page=0).data
+    assert sent_urls(route) == [f"{API}/release/findByPubId/1443?page=0"], "once, then the cache"
+
+
 def test_list_releases_by_number_keeps_the_two_publications_of_a_shared_identifier_apart(
     replay_fixture: ReplayFixture,
 ) -> None:
@@ -1477,6 +1518,51 @@ def test_a_walk_keeps_a_release_that_two_pages_list_once(
     assert result.meta.notes == ["The walk ended at the last page of esmis_api_release_findAll."]
     assert sent_urls(first) == [f"{ALL_RELEASES}?page=0"]
     assert sent_urls(second) == [f"{ALL_RELEASES}?page=1"]
+
+
+def test_a_walk_of_the_catalog_answers_a_release_once_for_each_agency_as_its_pages_do(
+    respx_mock: respx.MockRouter,
+) -> None:
+    """The 50 rows of the catalog's recorded pages 22 and 23 hold 26 releases, each for ``AMS``
+    and for ``AMS-LPS`` but the first and the last, which the pages' edges cut: the walk
+    answers every row, as the pages do (https://github.com/xippios/sdk-usda-esmis/issues/93)."""
+    pages = [recorded_body("release_find_all", case)["results"] for case in CATALOG[-2:]]
+    routes = serve_as_the_whole_catalog(respx_mock, *pages)
+    result = tasks.list_recent_releases(since=date(2025, 9, 30))
+    assert result.data == [release for case in CATALOG[-2:] for release in recent_of(case)]
+    assert len(result.data) == result.meta.total == 50
+    rows = Counter(release.id for release in result.data)
+    assert Counter(rows.values()) == {2: 24, 1: 2}
+    by_page = [tasks.list_recent_releases(page=page).data for page in range(2)]
+    assert result.data == by_page[0] + by_page[1]
+    assert [sent_urls(route) for route in routes] == [
+        [f"{ALL_RELEASES}?page={page}"] for page in range(2)
+    ], "once, then the cache"
+
+
+def test_a_walk_keeps_a_row_that_two_pages_list_once_beside_the_release_s_other_row(
+    respx_mock: respx.MockRouter,
+) -> None:
+    """A row catalogued between two requests moves page 0's last row to the head of page 1, as
+    three moved between the recordings of 2026-10-27 and 2026-10-28: release 795616's row for
+    ``AMS-LPS``, which both pages then list, is kept once, and its row for ``AMS`` beside it."""
+    first, second = (recorded_body("release_find_all", case)["results"] for case in CATALOG[-2:])
+    serve_as_the_whole_catalog(respx_mock, first, [first[-1], *second[:-1]])
+    result = tasks.list_recent_releases(since=date(2025, 9, 30))
+    assert result.data == recent_of(CATALOG[-2]) + recent_of(CATALOG[-1])[:-1]
+    assert rows_of(result.data)[23:25] == [("795616", "AMS"), ("795616", "AMS-LPS")]
+    assert (len(result.data), result.meta.total) == (49, 50), "upstream counts the row twice"
+
+
+@pytest.mark.parametrize("name", ["list_releases", "list_recent_releases"])
+def test_the_description_of_a_release_list_names_what_tells_a_release_s_rows_apart(
+    name: str,
+) -> None:
+    """A release that ESMIS prints for several agencies is several records, alike but for one
+    field, which the tool's description names
+    (https://github.com/xippios/sdk-usda-esmis/issues/110)."""
+    description = (getattr(tasks, name).__doc__ or "").split("Args:")[0]
+    assert "``agency_acronym``" in description
 
 
 @pytest.mark.parametrize(

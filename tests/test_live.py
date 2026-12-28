@@ -252,17 +252,19 @@ async def test_a_walk_of_the_catalog_crosses_a_page_and_ends_by_its_rule() -> No
     The walk goes past page 1, whose newest release is dated ``since``, and its note names
     the page that ended it, the first whose newest is dated more than the tolerance before.
     The walk relies on the order of the pages, checked here on the first two: page 1 lists no
-    release dated further after page 0's newest than the tolerance.
+    release dated further after page 0's newest than the tolerance. A release that ESMIS prints
+    for two agencies is two rows in the walk, as on its page, so the rows are compared by id and
+    agency (https://github.com/xippios/sdk-usda-esmis/issues/93).
     """
     first = await tasks.list_recent_releases_async(page=0)
     second = await tasks.list_recent_releases_async(page=1)
     since = max(printed_date(release) for release in second.data)
     assert since - max(printed_date(release) for release in first.data) <= tasks.ORDER_TOLERANCE
-    kept = {r.id for r in [*first.data, *second.data] if printed_date(r) >= since}
+    listed = [release for release in [*first.data, *second.data] if printed_date(release) >= since]
     result = await tasks.list_recent_releases_async(since=since)
-    ids = [release.id for release in result.data]
-    assert kept <= set(ids)
-    assert len(ids) == len(set(ids))
+    rows = [(release.id, release.agency_acronym) for release in result.data]
+    assert {(release.id, release.agency_acronym) for release in listed} <= set(rows)
+    assert len(rows) == len(set(rows))
     assert all(printed_date(release) >= since for release in result.data)
     ended = [re.match(r"The walk ended at page (\d+), ", note) for note in result.meta.notes]
     assert [int(match[1]) > 1 for match in ended if match] == [True]
