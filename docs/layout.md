@@ -13,8 +13,9 @@ instead, named after the service, and this file says so (conventions §2).
 
 ```
 src/xippios/usda/esmis/
-  _client.py       also classify, the catalog's 404 for an unknown id and the web server's
-                   HTML 404 for an encoded slash, and the client's response cache
+  _client.py       also classify, the catalog's 404 for an unknown id, the web server's
+                   HTML 404 for an encoded slash and the gateway's 403 to a network it does
+                   not admit, and the client's response cache
   models.py        also ReleaseFile, a release's file read from its URL, PublicationRow,
                    the packaged publication table's projection of Publication, and the
                    document's enumerations Status, Subscribable and ResourceType, written by

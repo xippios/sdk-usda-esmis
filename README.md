@@ -36,7 +36,10 @@ uv add "xippios-usda-esmis[mcp]"     # + MCP server
 uv add "xippios-usda-esmis[http]"    # + FastAPI router
 ```
 
-No API key is needed.
+No API key is needed. ESMIS's gateway does not admit every network: from one that it refuses,
+a call that sends a request raises `AuthError`, whose message says that the gateway refused it
+and that no key was rejected (`docs/upstream/OBSERVED.md`, "The gateway answers a network it
+does not admit with HTTP 403").
 
 ## 30-second example
 

@@ -7,14 +7,15 @@ lifetime of 300 s for every path, since the package only reads public data (conv
 sdk-core ADR-0061, decision 11): a second call of a task within that time sends no request,
 and its ``meta.retrieved_at`` is the time the first answer was stored. A file that
 ``download_release_file`` streams is never kept. ``classify`` maps the catalog's answers to
-an unknown id and to an identifier carrying ``/`` once (sdk-core ADR-0031); every other
-answer falls through to core's status mapping, so the endpoint wrappers never inspect a
-status code.
+an unknown id and to an identifier carrying ``/``, and the gateway's to a network it does not
+admit, once (sdk-core ADR-0031); every other answer falls through to core's status mapping, so
+the endpoint wrappers never inspect a status code.
 """
 
 import httpx
 from xippios.core import (
     AsyncClient,
+    AuthError,
     ClientConfig,
     EnvVar,
     InvalidRequestError,
@@ -88,10 +89,10 @@ def _slash_refused(response: httpx.Response) -> bool:
 
 
 def classify(response: httpx.Response) -> XippiosError | None:
-    """The catalog's error answers as recorded, mapped once (sdk-core ADR-0031).
+    """ESMIS's error answers as recorded or observed, mapped once (sdk-core ADR-0031).
 
     The OpenAPI document defines one error response, ``ServerError`` ("Internal server
-    error."), which no operation references, so the recorded answers are the reference:
+    error."), which no operation references, so the answers seen are the reference:
 
     - 404 for a path with an encoded slash (``%2F``), answered with the web server's own
       HTML page (``text/html``, titled ``404 Not Found``), is ``InvalidRequestError``,
@@ -112,6 +113,12 @@ def classify(response: httpx.Response) -> XippiosError | None:
       ``esmis_api_release_findById`` and ``esmis_api_release_findByPubId``
       (``tests/fixtures/<wrapper>/unknown.json``). Upstream's ``message`` is quoted when
       it is not empty.
+    - 403 is ``AuthError``, the class that core gives the status, under a message of the
+      package's own: the gateway in front of ESMIS answers a network that it does not admit
+      with a page of HTML (``docs/upstream/OBSERVED.md``, "The gateway answers a network it
+      does not admit with HTTP 403"), and core's message, which quotes the page's first words,
+      reads as a rejected key, though the API takes none. No recording holds the page, so the
+      rule reads the status alone, whatever the body and the path, a file's address included.
 
     Everything else falls through to core's status mapping, and ``None`` is returned: the
     lookups by name answer an unknown acronym or identifier with HTTP 200 and nothing
@@ -121,6 +128,14 @@ def classify(response: httpx.Response) -> XippiosError | None:
     at this layer. Messages name the method and the path, never the host or the query
     (conventions §5).
     """
+    if response.status_code == 403:
+        return AuthError(
+            f"ESMIS's gateway refused {request_description(response)} with HTTP 403. The API "
+            "takes no key, so no credential was rejected: the gateway does not admit every "
+            "network, and the same request may be answered from another one.",
+            status=403,
+            source=SOURCE,
+        )
     request = response.request
     path = request.url.path
     if response.status_code != 404 or not path.startswith(API_PREFIX):
