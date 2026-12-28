@@ -21,7 +21,15 @@ from pathlib import Path
 import httpx
 import pydantic
 import pytest
-from xippios.core import Answer, InvalidRequestError, NotFoundError, parse, request_description
+import respx
+from xippios.core import (
+    Answer,
+    AuthError,
+    InvalidRequestError,
+    NotFoundError,
+    parse,
+    request_description,
+)
 from xippios.core.testing import (
     ReplayFixture,
     assert_time_between,
@@ -586,6 +594,52 @@ def test_classify_keys_the_slash_refusal_on_both_sides() -> None:
     assert "GET /api/v1/agency/findByAcronym/AMS/DA with HTTP 404" in str(error)
     assert str(error).startswith(
         f"ESMIS's web server refused {request_description(refused_acronym)}"
+    )
+
+
+def refused_network(request: httpx.Request) -> httpx.Response:
+    """HTTP 403 with the gateway's page of HTML, the answer to a network it does not admit.
+
+    NOT RECORDED: no recording holds the page. It is composed from what
+    ``docs/upstream/OBSERVED.md`` notes of it, "The gateway answers a network it does not admit
+    with HTTP 403": its doctype, its language and its title, closed where the note's evidence
+    cuts it (conventions §10, kind 2).
+    """
+    page = (
+        '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8" />\n'
+        "<title>Agricultural Research Service - HTTP</title>\n</head>\n</html>\n"
+    )
+    return httpx.Response(403, html=page, request=request)
+
+
+async def test_a_network_the_gateway_refuses_is_no_rejected_key(
+    respx_mock: respx.MockRouter,
+) -> None:
+    """The gateway's 403 stays core's ``AuthError``, whose message says that the gateway refused
+    the request and that the API takes no key, in place of the page's first words."""
+    route = respx_mock.get(f"{API}/release/findByIdentifier/wasde").mock(
+        side_effect=refused_network
+    )
+    with pytest.raises(AuthError) as info:
+        await api.release_find_by_identifier("wasde", page=0)
+    assert str(info.value) == (
+        "ESMIS's gateway refused GET /api/v1/release/findByIdentifier/wasde with HTTP 403. The "
+        "API takes no key, so no credential was rejected: the gateway does not admit every "
+        "network, and the same request may be answered from another one."
+    )
+    assert type(info.value) is AuthError
+    assert (info.value.status, info.value.source) == (403, SOURCE)
+    assert sent_urls(route) == [f"{API}/release/findByIdentifier/wasde?page=0"]
+
+
+def test_classify_tells_a_refused_file_as_a_refused_call() -> None:
+    """The rule reads the status alone, so a 403 at a file's address, outside ``/api/v1/``, has
+    the same message."""
+    error = classify(refused_network(httpx.Request("GET", WASDE_FILES[1])))
+    assert type(error) is AuthError
+    assert str(error).startswith(
+        "ESMIS's gateway refused GET /sites/default/release-files/796099/wasde1026.txt with "
+        "HTTP 403. The API takes no key"
     )
 
 
