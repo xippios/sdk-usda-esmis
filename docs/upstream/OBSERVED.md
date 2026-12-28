@@ -12,7 +12,8 @@ sample recorded as a fixture is named by its path under `tests/fixtures/`. The w
 every publication on 2026-10-27 is kept as the packaged table,
 `src/xippios/usda/esmis/reference/publication.json`, whose `note` describes the walk. A
 page of the snapshot of 2026-10-27, which a later capture replaced, is named by its URL
-at the commit that holds it.
+at the commit that holds it. A run of the live tests that a note rests on is named by its
+URL.
 
 ## Types and fields
 
@@ -99,6 +100,41 @@ Probe: 2026-10-27, the eight lookups named; samples `agency_find_by_id/unknown.j
 `release_find_by_pub_id/unknown.json`, `agency_find_by_acronym/unknown.json`,
 `publication_find_by_agency/unknown.json`, `publication_find_by_identifier/unknown.json`
 and `release_find_by_identifier/unknown.json`.
+
+### The gateway answers a network it does not admit with HTTP 403
+
+A request from a network that the gateway in front of ESMIS refuses is answered with HTTP 403
+and a page of HTML. The gateway sends the page and not ESMIS: its `server` header is
+`Microsoft-Azure-Application-Gateway/v2`, where ESMIS's own recorded answers carry `Apache`. The
+page is titled `Agricultural Research Service - HTTP 403 Error` and says "You don’t have
+permission to access this site. This site is limited to authorized personnel only." Neither the
+page nor a recorded header names a network or a key.
+
+The refusal is read as one of the network and not of the request. A run of sdk-usda-wasde's
+live tests from the region `canadaeast` sent 4 requests through this package's tasks, two to
+`/release/findByIdentifier` for `wasde` and one each to `/release/findById` for 95621 and 95659.
+Each got HTTP 403, and the opening of the page that the error's message quoted is that of the
+recorded page. The same tests at the same commit were answered from `eastus` the night before
+and from `centralus` the night after, with 12 requests each. This package's own were answered
+from `eastus` an hour before the refused run and from `us-west-2` the night after, with 27 each.
+No key is part of it: the OpenAPI document names no key and no security scheme, and none of
+these requests carried one.
+
+Which networks the gateway refuses is not known: the three regions answered are in the United
+States and the refused one is in Canada, and neither the page nor a page of this snapshot says
+more. Not known either is whether the gateway sends this page for another cause, and what it
+answers at a file's address, which no recording shows.
+
+Probe: 2026-12-28, `esmis_api_release_findById` for 95621, one request without a key from a
+network that the gateway refuses; sample `release_find_by_id/refused_network.json`, beside
+`release_find_by_id/95621.json`, the same request answered on 2026-10-28. The refused run is
+https://github.com/xippios/sdk-usda-wasde/actions/runs/52044734816 of 2026-12-27, at 02:31 UTC,
+whose log names the runner's region in its line `Region:`. The runs that were answered are
+https://github.com/xippios/sdk-usda-wasde/actions/runs/51884153105 of 2026-12-26 (`eastus`),
+https://github.com/xippios/sdk-usda-esmis/actions/runs/52038201483 of 2026-12-27 (`eastus`),
+https://github.com/xippios/sdk-usda-esmis/actions/runs/52202574837 of 2026-12-28 (`us-west-2`)
+and https://github.com/xippios/sdk-usda-wasde/actions/runs/52210041796 of 2026-12-28
+(`centralus`).
 
 ### Answers carry ESMIS's own cache headers
 

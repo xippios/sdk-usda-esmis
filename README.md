@@ -36,7 +36,10 @@ uv add "xippios-usda-esmis[mcp]"     # + MCP server
 uv add "xippios-usda-esmis[http]"    # + FastAPI router
 ```
 
-No API key is needed.
+No API key is needed. ESMIS's gateway does not admit every network: from one that it refuses,
+a call that sends a request raises `AuthError`, whose message says that the gateway refused it
+and that no key was rejected (`docs/upstream/OBSERVED.md`, "The gateway answers a network it
+does not admit with HTTP 403").
 
 ## 30-second example
 
@@ -251,7 +254,7 @@ over the organization's, switches it off.
 - sdk-core: [docs/review-checklist.md](https://github.com/xippios/sdk-core/blob/main/docs/review-checklist.md) — what the review of a pull request checks, in order.
 - sdk-usda-esmis: [docs/adr.md](https://github.com/xippios/sdk-usda-esmis/blob/main/docs/adr.md) — the index of this package's own decisions, generated from the records in `docs/adr/`.
 - sdk-usda-esmis: [docs/upstream/FETCHED.md](https://github.com/xippios/sdk-usda-esmis/blob/main/docs/upstream/FETCHED.md) — the snapshot of the upstream documentation, the reference for names, parameters and semantics.
-- sdk-usda-esmis: [docs/upstream/OBSERVED.md](https://github.com/xippios/sdk-usda-esmis/blob/main/docs/upstream/OBSERVED.md) — what the live API does that its documentation does not state, where it answers otherwise above all, each note with the probe that showed it.
+- sdk-usda-esmis: [docs/upstream/OBSERVED.md](https://github.com/xippios/sdk-usda-esmis/blob/main/docs/upstream/OBSERVED.md) — what the live API does that its documentation does not state, where it answers otherwise above all, each note with the probe or the run that showed it.
 
 ## Licence
 

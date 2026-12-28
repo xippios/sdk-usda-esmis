@@ -7,14 +7,15 @@ lifetime of 300 s for every path, since the package only reads public data (conv
 sdk-core ADR-0061, decision 11): a second call of a task within that time sends no request,
 and its ``meta.retrieved_at`` is the time the first answer was stored. A file that
 ``download_release_file`` streams is never kept. ``classify`` maps the catalog's answers to
-an unknown id and to an identifier carrying ``/`` once (sdk-core ADR-0031); every other
-answer falls through to core's status mapping, so the endpoint wrappers never inspect a
-status code.
+an unknown id and to an identifier carrying ``/``, and the gateway's to a network it does not
+admit, once (sdk-core ADR-0031); every other answer falls through to core's status mapping, so
+the endpoint wrappers never inspect a status code.
 """
 
 import httpx
 from xippios.core import (
     AsyncClient,
+    AuthError,
     ClientConfig,
     EnvVar,
     InvalidRequestError,
@@ -87,11 +88,26 @@ def _slash_refused(response: httpx.Response) -> bool:
     return APACHE_NOT_FOUND in body
 
 
+GATEWAY_SERVER = "Microsoft-Azure-Application-Gateway"
+"""How the gateway in front of ESMIS names itself in the ``server`` header of an answer of its
+own, the version after it left aside; the answers of ESMIS's own name ``Apache`` there."""
+
+
+def _network_refused(response: httpx.Response) -> bool:
+    """Whether this is the gateway's refusal of the network that the request came from.
+
+    The recorded answer (``tests/fixtures/release_find_by_id/refused_network.json``) is a 403
+    whose ``server`` header names the gateway.
+    """
+    server = response.headers.get("server", "")
+    return response.status_code == 403 and server.startswith(GATEWAY_SERVER)
+
+
 def classify(response: httpx.Response) -> XippiosError | None:
-    """The catalog's error answers as recorded, mapped once (sdk-core ADR-0031).
+    """ESMIS's error answers as recorded, mapped once (sdk-core ADR-0031).
 
     The OpenAPI document defines one error response, ``ServerError`` ("Internal server
-    error."), which no operation references, so the recorded answers are the reference:
+    error."), which no operation references, so the answers seen are the reference:
 
     - 404 for a path with an encoded slash (``%2F``), answered with the web server's own
       HTML page (``text/html``, titled ``404 Not Found``), is ``InvalidRequestError``,
@@ -112,6 +128,16 @@ def classify(response: httpx.Response) -> XippiosError | None:
       ``esmis_api_release_findById`` and ``esmis_api_release_findByPubId``
       (``tests/fixtures/<wrapper>/unknown.json``). Upstream's ``message`` is quoted when
       it is not empty.
+    - 403 from the gateway in front of ESMIS is ``AuthError``, the class that core gives the
+      status, under a message of the package's own: the gateway answers a network that it does
+      not admit with a page of HTML
+      (``tests/fixtures/release_find_by_id/refused_network.json``;
+      ``docs/upstream/OBSERVED.md``, "The gateway answers a network it does not admit with
+      HTTP 403"), and core's message, which quotes the page's first words, reads as a rejected
+      key, though the API takes none. The rule keys on the ``server`` header, which names the
+      gateway, since ESMIS's own answers name ``Apache`` there: any other 403 is core's, which
+      quotes upstream's words. It reads neither the body nor the path, since the gateway stands
+      before the whole host, a file's address included.
 
     Everything else falls through to core's status mapping, and ``None`` is returned: the
     lookups by name answer an unknown acronym or identifier with HTTP 200 and nothing
@@ -121,6 +147,14 @@ def classify(response: httpx.Response) -> XippiosError | None:
     at this layer. Messages name the method and the path, never the host or the query
     (conventions §5).
     """
+    if _network_refused(response):
+        return AuthError(
+            f"ESMIS's gateway refused {request_description(response)} with HTTP 403. The API "
+            "takes no key, so no credential was rejected: the gateway does not admit every "
+            "network, and the same request may be answered from another one.",
+            status=403,
+            source=SOURCE,
+        )
     request = response.request
     path = request.url.path
     if response.status_code != 404 or not path.startswith(API_PREFIX):
