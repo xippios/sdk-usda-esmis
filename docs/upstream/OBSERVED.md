@@ -211,6 +211,21 @@ of publications 1443 and 2064, which list the identifier. On 2026-12-03,
 key; samples `release_find_by_pub_id/1443_page0.json` and
 `release_find_by_pub_id/2064_page0.json`.
 
+### The lookup of a release answers a row for each of its agencies
+
+`/release/findById` answered release 794730, a `Dry Whey - Central U.S.` of publication 1443,
+with two rows and `total_results` 2, one row for each agency acronym of the publication. The
+rows were alike but for `agency_acronym`, `AMS` in the first and `AMS-DA` in the second. Which
+comes first is not fixed from one operation to another: the release list by publication 1443's
+number held them the other way round ("An identifier that two publications share answers
+both"). The WASDE releases 796099 and 95621, of one agency, were answered with one row each.
+
+Probe: 2027-01-02, `esmis_api_release_findById` for 794730, one request without a key; sample
+`release_find_by_id/794730.json`, beside `release_find_by_id/796099.json` of 2026-10-27 and
+`release_find_by_id/95621.json` of 2026-10-28. On 2026-12-28 the same request, which kept no
+answer, was answered with the same two rows
+(https://github.com/xippios/sdk-usda-esmis/issues/118).
+
 ## Paging and order
 
 ### A page holds 25 items, and a page past the last is empty
