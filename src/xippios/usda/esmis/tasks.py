@@ -164,8 +164,8 @@ leaves its names out."""
 # docstrings, which are the tool descriptions, leave it out (sdk-core's handover,
 # "Adopting core 0.3.0", https://github.com/xippios/sdk-core/blob/v0.4.1/docs/handover.md).
 # - list_publications (decided in https://github.com/xippios/sdk-usda-esmis/pull/6) is
-#   paged (sdk-core ADR-0061, decision 9): it answers from the packaged table, 2522 rows
-#   fetched on 2026-10-27, so a second run costs upstream nothing, and the adapter's offset
+#   paged (sdk-core ADR-0061, decision 9): it answers from the packaged table, 2523 rows
+#   fetched on 2027-01-02, so a second run costs upstream nothing, and the adapter's offset
 #   reads the rest of a cut answer in further calls, the 2,008 rows of AMS among them;
 #   its note names the five filters beside the offset.
 # - list_releases, called without page, answers a publication's releases from since on,
@@ -179,9 +179,9 @@ leaves its names out."""
 #   /release/findAll is about 0.46 KB (335 to 575 bytes on its pages 0 and 1), so 64 KB
 #   cuts after some 140 rows, before the 200-row cap: its note names since, until and page.
 # - list_publication_details, called with agency_acronym and without page, answers an agency's
-#   publications whole, up to 24 pages of 25; the packaged table counts 371 for NASS. A
+#   publications whole, up to 24 pages of 25; the packaged table counts 372 for NASS. A
 #   publication is about 0.56 KB on publication_find_all's page 0 (14,079 bytes for 25), so
-#   64 KB cuts 371 such rows at 108, before the 200-row cap, and a page of 25 fits: its note
+#   64 KB cuts 372 such rows at 108, before the 200-row cap, and a page of 25 fits: its note
 #   names page, the one way past the cut.
 # The four walking tools keep no paged cap: a continuation would walk upstream again once
 # the cache's 300 s have passed. Every other tool keeps the default and its note:
@@ -733,8 +733,8 @@ async def list_publications_async(
 ) -> Result[list[PublicationRow]]:
     """Every ESMIS publication (report series) from the packaged table, filtered by text or column.
 
-    Answered from the table of 2522 publications the package fetched from
-    ``esmis_api_publication_findAll`` on 2026-10-27, without a request;
+    Answered from the table of 2523 publications the package fetched from
+    ``esmis_api_publication_findAll`` on 2027-01-02, without a request;
     ``list_publication_details`` reads them live with all fields, ``search_publications`` by
     keyword. A publication ESMIS added since is missing until the package's next refresh.
     Each row keeps a publication's ``id``, ``identifier``, ``title``,
@@ -755,14 +755,14 @@ async def list_publications_async(
             publications), ``"WAOB"`` (2), ``"AMS-LPS"``; one of ``"FAS"``, ``"ERS"``,
             ``"WAOB"``, ``"NASS"``, ``"AMS"``, ``"AMS-CT"``, ``"AMS-DA"``, ``"AMS-SC"``,
             ``"AMS-LPS"`` as packaged. ``None`` (the default) keeps every agency.
-        status: Keep the publications whose ``status`` is exactly this: ``"Active"`` (2033)
+        status: Keep the publications whose ``status`` is exactly this: ``"Active"`` (2034)
             or ``"Inactive"`` (489). ``None`` (the default) keeps both.
         frequency: Keep the publications whose ``frequency`` is exactly this: ``"Weekly"``
-            (842), ``"Daily"`` (693), ``"Not specified"`` (329), ``"Other"`` (212),
+            (842), ``"Daily"`` (693), ``"Not specified"`` (329), ``"Other"`` (213),
             ``"Annually"`` (180), ``"Monthly"`` (178), ``"Seasonal"`` (84), ``"Bi-weekly"``
             (3) or ``""`` (1). ``None`` (the default) keeps every one.
         resource_type: Keep the publications whose ``resource_type`` is exactly this:
-            ``"Report"`` (2404), ``"Statistical bulletin"`` (78) or ``"Dataset"`` (40).
+            ``"Report"`` (2405), ``"Statistical bulletin"`` (78) or ``"Dataset"`` (40).
             ``None`` (the default) keeps every one.
     """
     if agency_acronym is not None:

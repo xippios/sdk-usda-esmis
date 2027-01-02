@@ -1,22 +1,36 @@
 {
   "param": "publication",
   "endpoint": "esmis_api_publication_findAll",
-  "fetched": "2026-10-27T17:24:48Z",
-  "note": "Every page of GET /api/v1/publication/findAll walked, pages 0 to 100 (0-based, 25 a page), bounded by pager.total_pages 101, one request a page; pager.total_results 2522 on every page, 2522 publications with distinct ids, in upstream order. Each record keeps the Publication fields id, identifier, title, agency_acronym, publication_agency_export_1, frequency, status, resource_type (PublicationRow), upstream's names and values; agency_acronym on 2522, publication_agency_export_1 on 0, null where upstream leaves it out.",
+  "fetched": "2027-01-02T17:19:01Z",
+  "note": "Every page of GET /api/v1/publication/findAll walked, pages 0 to 100 (0-based, 25 a page), bounded by pager.total_pages 101, one request a page; pager.total_results 2523 on every page, 2523 publications with distinct ids, in upstream order. Each record keeps the Publication fields id, identifier, title, agency_acronym, publication_agency_export_1, frequency, status, resource_type (PublicationRow), upstream's names and values; agency_acronym on 2523, publication_agency_export_1 on 0, null where upstream leaves it out.",
   "records": [
     {
-      "id": "2425",
+      "id": "796215",
       "identifier": [
-        "MD_DA950",
-        "AMS_1054"
+        "test"
       ],
-      "title": "National Dairy Market at a Glance",
+      "title": "TEST OASB",
+      "agency_acronym": [
+        "NASS"
+      ],
+      "publication_agency_export_1": null,
+      "frequency": "Other",
+      "status": "Active",
+      "resource_type": "Report"
+    },
+    {
+      "id": "1861",
+      "identifier": [
+        "DYMADVANCEDPRICES",
+        "WA_DA200"
+      ],
+      "title": "Announcement of Advanced Prices and  Pricing Factors",
       "agency_acronym": [
         "AMS",
         "AMS-DA"
       ],
       "publication_agency_export_1": null,
-      "frequency": "Weekly",
+      "frequency": "Monthly",
       "status": "Active",
       "resource_type": "Report"
     },
@@ -36,18 +50,18 @@
       "resource_type": "Report"
     },
     {
-      "id": "1861",
+      "id": "2425",
       "identifier": [
-        "DYMADVANCEDPRICES",
-        "WA_DA200"
+        "MD_DA950",
+        "AMS_1054"
       ],
-      "title": "Announcement of Advanced Prices and  Pricing Factors",
+      "title": "National Dairy Market at a Glance",
       "agency_acronym": [
         "AMS",
         "AMS-DA"
       ],
       "publication_agency_export_1": null,
-      "frequency": "Monthly",
+      "frequency": "Weekly",
       "status": "Active",
       "resource_type": "Report"
     },

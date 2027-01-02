@@ -207,7 +207,7 @@ where it changes them.
   `since` reaches no page that ends it within them. Of an agency's publications, ESMIS's
   count is recorded for WAOB alone (`publication_find_by_agency/waob_page0.json`): the
   packaged table counts 2,008 for AMS, more than a walk reads, 2,007 of them listing AMS
-  beside one of its programs, and 371 for NASS and 121 for ERS, and what
+  beside one of its programs, and 372 for NASS and 121 for ERS, and what
   `esmis_api_publication_findByAgency` counts for a parent acronym no recording shows. Each
   walk keeps once a row that two pages list, a publication told by its `id` and a release by
   its `id` and its `agency_acronym` (`tasks._release_row`), so it answers a release once for
@@ -249,7 +249,7 @@ where it changes them.
   https://github.com/xippios/sdk-core/blob/v0.4.1/docs/handover.md), and each description
   stays under 1,000 characters, stating the most requests a call spends (sdk-core
   ADR-0063, decision 9; ADR-0061, decision 8).
-- **The packaged tables.** `reference/publication.json` (2522 publications, each the
+- **The packaged tables.** `reference/publication.json` (2523 publications, each the
   eight columns of `PublicationRow`, a projection of `Publication`) and
   `reference/agency.json` (9 agencies, every field) are `PackagedList` files, written by
   `scripts/refresh_reference.py` with `PackagedList.write`, never by hand; `fetched` is

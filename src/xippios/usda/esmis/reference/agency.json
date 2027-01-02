@@ -1,7 +1,7 @@
 {
   "param": "agency",
   "endpoint": "esmis_api_agency_findAll",
-  "fetched": "2026-10-27T17:24:45Z",
+  "fetched": "2027-01-02T17:18:57Z",
   "note": "Every agency GET /api/v1/agency/findAll answered, one request, 9 agencies in upstream order, every field of Agency.",
   "records": [
     {

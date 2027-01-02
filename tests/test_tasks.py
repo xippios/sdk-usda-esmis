@@ -115,10 +115,13 @@ older WASDE releases (``docs/upstream/OBSERVED.md``, "A release lists one to sev
 OCTOBER_PRINTED = datetime(2026, 10, 9, 12, 0)
 """The October 2026 WASDE's ``release_datetime`` as printed, its ``+0000`` dropped."""
 PACKAGE = "xippios.usda.esmis"
-PUBLICATIONS = 2522
+PUBLICATIONS = 2523
 """Publications in ``reference/publication.json``, as ``list_publications``'s docstring
 counts them; a refresh of the table updates both."""
-PACKAGED_FETCHED = "2026-10-27T17:24:48Z"
+RECORDED_PUBLICATIONS = 2522
+"""Upstream's count on the recorded pages of every publication, ``publication_find_all/
+page0.json`` and ``page500.json``; a refresh of the table leaves it as it is."""
+PACKAGED_FETCHED = "2027-01-02T17:19:01Z"
 """The publication table's ``fetched``, as written."""
 FILE_KEYS = {"param", "endpoint", "fetched", "note", "records"}
 """The keys a packaged file may hold (sdk-core ADR-0041, decision 5)."""
@@ -701,9 +704,9 @@ def test_the_agency_counts_the_readme_quotes_are_the_packaged_table_s() -> None:
     beside = [row for row in ams if any(a.startswith("AMS-") for a in row.agency_acronym or [])]
     assert (len(ams), len(beside)) == (2008, 2007)
     counts = {a: len(tasks.list_publications(agency_acronym=a).data) for a in ("NASS", "ERS")}
-    assert counts == {"NASS": 371, "ERS": 121}
+    assert counts == {"NASS": 372, "ERS": 121}
     readme = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
-    assert "counts 2,008 publications for AMS, 371 for NASS and 121 for ERS" in readme
+    assert "counts 2,008 publications for AMS, 372 for NASS and 121 for ERS" in readme
     assert "2,007 of the 2,008 rows that list AMS list it beside one of its programs" in readme
 
 
@@ -727,7 +730,7 @@ def test_list_publications_with_both_filters() -> None:
 
 
 COLUMN_FILTERS: list[tuple[str, str, int]] = [
-    ("status", "Active", 2033),
+    ("status", "Active", 2034),
     ("status", "Inactive", 489),
     ("frequency", "Monthly", 178),
     ("frequency", "", 1),
@@ -771,7 +774,7 @@ def test_list_publications_with_every_filter() -> None:
 HELD = {
     "status": "'Active', 'Inactive'",
     "frequency": (
-        "'Weekly', 'Monthly', 'Daily', 'Bi-weekly', 'Other', 'Annually', 'Not specified', "
+        "'Other', 'Monthly', 'Weekly', 'Daily', 'Bi-weekly', 'Annually', 'Not specified', "
         "'Seasonal', ''"
     ),
     "resource_type": "'Report', 'Dataset', 'Statistical bulletin'",
@@ -794,7 +797,8 @@ def test_list_publications_refuses_a_value_its_column_never_holds(
     refusal = caught.value
     assert (refusal.param, refusal.value, refusal.list_name) == (column, value, "publication")
     assert str(refusal) == (
-        f"{value!r} is not a {column} in the packaged publication list (fetched 2026-10-27). "
+        f"{value!r} is not a {column} in the packaged publication list "
+        f"(fetched {PACKAGED_FETCHED[:10]}). "
         f"{NOTHING_SENT} The packaged table's {column} is one of {HELD[column]}. "
         f"list_publications keeps the rows whose {column} equals the value exactly, so a value "
         "that the table never holds would keep none. If upstream added it since, the packaged "
@@ -891,9 +895,9 @@ def test_every_publication_but_654_has_an_identifier_without_a_slash() -> None:
 
 
 CAP_NOTE = (
-    "showing 200 of 2522 rows (cap: 200 rows or 65536 bytes); filter with search (text of an "
-    "id, an identifier or a title), agency_acronym (as list_agencies spells it), status, "
-    "frequency or resource_type to narrow the list; continue with offset=200"
+    f"showing 200 of {PUBLICATIONS} rows (cap: 200 rows or 65536 bytes); filter with search "
+    "(text of an id, an identifier or a title), agency_acronym (as list_agencies spells it), "
+    "status, frequency or resource_type to narrow the list; continue with offset=200"
 )
 """The note of the MCP tool called without a filter: the default cap, paged, with its note."""
 
@@ -1100,7 +1104,7 @@ def test_list_publication_details_one_page_of_every_publication(
     assert all(publication.agency_acronym for publication in result.data)
     assert result.meta.endpoint == "esmis_api_publication_findAll"
     assert result.meta.request == {"page": page}
-    assert result.meta.total == PUBLICATIONS
+    assert result.meta.total == RECORDED_PUBLICATIONS
     assert sent_urls(route) == [f"{API}/publication/findAll?page={page}"]
 
 

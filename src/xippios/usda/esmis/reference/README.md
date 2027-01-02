@@ -42,5 +42,5 @@ request.
 
 | File | Origin | Fetched |
 | --- | --- | --- |
-| `agency.json` | `esmis_api_agency_findAll`, `GET /api/v1/agency/findAll`, one request | 2026-10-27T17:24:45Z |
-| `publication.json` | `esmis_api_publication_findAll`, `GET /api/v1/publication/findAll`, every page, 0 to 100 | 2026-10-27T17:24:48Z |
+| `agency.json` | `esmis_api_agency_findAll`, `GET /api/v1/agency/findAll`, one request | 2027-01-02T17:18:57Z |
+| `publication.json` | `esmis_api_publication_findAll`, `GET /api/v1/publication/findAll`, every page, 0 to 100 | 2027-01-02T17:19:01Z |
