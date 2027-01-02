@@ -47,8 +47,13 @@ uv run xippios-usda-esmis-mcp   # stdio; add --http for streamable HTTP
 `.github/workflows/live.yml` runs the live tests nightly at 01:27 UTC, a time derived from
 the slug, and on demand; a pull request never runs them.
 Its `uv run pytest -m live --tb=short --assert=plain` step reads no secret: the API needs no
-key. The run sends 27 or 28 requests, at most 112 attempts with the client's four, as the
-docstring of `tests/test_live.py` counts them from its calls.
+key.
+A run whose runner the upstream's gateway refuses skips that step, and the workflow starts
+again as `README.md` says under Workflows. Such a run says nothing of the tests and is no
+live evidence of a release (`/release-prep`, step 3).
+The tests send 27 or 28 requests, at most 112 attempts with the client's four, as the
+docstring of `tests/test_live.py` counts them from its calls, and the job `live` sends one
+request more before them, which asks whether the gateway admits its runner.
 Every live run takes `--tb=short --assert=plain`, since the log of `live.yml` is public:
 the first keeps a failing test's frame arguments out of it, a raw upstream payload among
 them, and the second the values a failed `assert` compares. A live test asserts on shapes
@@ -80,8 +85,9 @@ where it changes them.
   `models.py` and `tests/fixtures/` show it. What ESMIS does that the document does not
   state stands in `docs/upstream/OBSERVED.md` once, each note with the probe or the run
   that showed it: the wire's types, the absence answers, the gateway's refusal of a
-  network, the identifiers with a `/` or of two publications, the pages, the order of the
-  catalog, the release times, the files, the cache headers and the test releases. This
+  network, the identifiers with a `/` or of two publications, the row that the lookup of a
+  release answers for each of its agencies, the pages, the order of the catalog, the release
+  times, the files, the cache headers, the test releases and the release calendar. This
   section holds what the package does with it and cites a note by its heading.
 - **Wrappers.** Every operation sits under `/api/v1/` on `https://esmis.nal.usda.gov`. A
   module and its function are the operationId snake_cased without the constant
@@ -126,14 +132,18 @@ where it changes them.
   `InvalidRequestError` for one that two publications share, naming both numbers and
   `publication_id` ("An identifier that two publications share answers both"); and
   `list_releases`, a list task, returns the empty list for an identifier ESMIS does not know,
-  with `meta.total` 0 and a note that names `search_publications`. An acronym that the
-  packaged agency table lacks is refused before any request with `UnknownCode` by
-  `get_agency`, `list_publications` and `list_publication_details`, since ESMIS answers it
-  with an empty list, and one that the table holds and ESMIS answers with nothing is
-  `get_agency`'s `NotFoundError`. The web server's HTML 404 for a path with `%2F` is
-  `InvalidRequestError`, whose message names `publication_id`, which opens every
-  publication, 654 among them, whose one identifier holds a `/` ("An identifier carrying
-  `/` cannot be looked up"), and `list_publications`, which lists the numbers. The gateway's
+  with `meta.total` 0 and a note that names `search_publications`. `list_publications`, which
+  answers from the package, refuses an acronym that the packaged agency table lacks with
+  `UnknownCode` before any request. `get_agency` and `list_publication_details` look such an
+  acronym up in ESMIS's own list, one request of `esmis_api_agency_findAll` for a list that
+  core keeps a day for the process (`tasks._look_up_agency`; sdk-core ADR-0074). They go on
+  with an acronym that this list holds and refuse with `UnknownCode` one that it lacks too,
+  since ESMIS answers an unknown acronym with an empty list. An acronym that either list holds
+  and ESMIS's lookup answers with nothing is `get_agency`'s `NotFoundError`. The web server's
+  HTML 404 for a path with `%2F` is `InvalidRequestError`, whose message names
+  `publication_id`, which opens every publication, 654 among them, whose one identifier holds
+  a `/` ("An identifier carrying `/` cannot be looked up"), and `list_publications`, which
+  lists the numbers. The gateway's
   HTTP 403 to a network that it does not admit is `AuthError`, the class that core gives the
   status, under the package's own message: the gateway refused the request, and the API takes
   no key, so no credential was rejected ("The gateway answers a network it does not admit with
@@ -187,7 +197,9 @@ where it changes them.
   the first page whose newest release is dated before `since` for `list_releases`, or
   more than `tasks.ORDER_TOLERANCE` before it for `list_recent_releases`, by one rule,
   `tasks._newest_before` (Order, above); the stop rule is passed only where `since` is
-  given. A walk that needs more than 24 pages is refused with core's
+  given. The bound is the walk's and not the call's: where `list_publication_details` looks an
+  acronym up (Absence and refusals, above), it sends one request more, at most 25, and with
+  `page` at most 2. A walk that needs more than 24 pages is refused with core's
   `InvalidRequestError`, naming the count, the bound and `page`: after its first request
   where upstream's count shows it, as for `list_releases("wasde")` without `since`,
   `list_recent_releases` without `since`, or with `until` alone, and
@@ -202,7 +214,12 @@ where it changes them.
   each agency that ESMIS prints it for, as a page does
   (https://github.com/xippios/sdk-usda-esmis/issues/110). It refuses a page whose
   `pager.items_per_page` is not 25 (https://github.com/xippios/sdk-usda-esmis/issues/27), and
-  `list_recent_releases` names in `meta.notes` the rule that ended its walk.
+  `list_recent_releases` names in `meta.notes` the rule that ended its walk. Of the rows that
+  ESMIS's lookup of a release answers, one for each of its agencies, `get_release` returns the
+  first and names the other agencies in `meta.notes` (`tasks._listed_for`; "The lookup of a
+  release answers a row for each of its agencies";
+  https://github.com/xippios/sdk-usda-esmis/issues/118), and `download_release_file` reads the
+  same row and adds no note.
   `list_recent_releases` walks only from a `since` on or after
   `tasks.CATALOG_ORDER_SINCE`: an older `since` without `page` is refused with
   `InvalidRequestError` before any request, naming `list_releases` and `page` (decided in
@@ -211,9 +228,10 @@ where it changes them.
   `list_recent_releases` filter `since` and `until` on the printed date of
   `release_datetime`, never converted, by the package's own `tasks._between`, since core
   holds no filter that keeps its bounds' days, and their `meta.total` is upstream's count
-  before that filter. Every refusal before the first request says `Nothing was sent.`, and
-  one after the release lookup says that the release was read and no file requested
-  (conventions §5). `meta.request` omits what the caller left `None`.
+  before that filter. Every refusal before the first request says `Nothing was sent.`, one
+  after the release lookup says that the release was read and no file requested, and one of an
+  acronym that ESMIS's own list lacks, once the call read that list, says that the list was
+  read and nothing else sent (conventions §5). `meta.request` omits what the caller left `None`.
 - **The cache.** The client keeps upstream's answers in core's response cache for its
   default 300 s, every path (sdk-core ADR-0061, decision 11), so a second call within that
   time sends nothing and its `meta.retrieved_at` is when the first answer was stored; a
@@ -239,15 +257,19 @@ where it changes them.
   without a request, `meta` from `PackagedList.meta` (`retrieved_at` the table's
   `fetched`, `endpoint` `esmis_api_publication_findAll`, sdk-core ADR-0041), and refuses
   an `agency_acronym` the agency table lacks by core's `check` on `params.AGENCIES`, the
-  agency table's acronyms and titles declared once, with `UnknownCode`, as `get_agency`
-  and `list_publication_details` do, and a `status`, `frequency` or `resource_type` that
-  its column never holds by core's `check` on `params.publication_column(column)`, the
-  column's values declared once on first use, with `UnknownCode` naming every value the
-  column holds (https://github.com/xippios/sdk-usda-esmis/issues/41); `list_agencies` and
-  `list_publication_details` stay live. Every answer that holds a release or a publication
-  names its agencies by `params.AGENCIES` in `meta.names`, through the models' `NamedBy`
-  (sdk-core ADR-0067), and `list_publications` names the acronym asked for too, also where
-  no row matches. As
+  agency table's acronyms and titles declared once, with `UnknownCode`, and a `status`,
+  `frequency` or `resource_type` that its column never holds by core's `check` on
+  `params.publication_column(column)`, the column's values declared once on first use, with
+  `UnknownCode` naming every value the column holds
+  (https://github.com/xippios/sdk-usda-esmis/issues/41); `list_agencies` and
+  `list_publication_details` stay live. `get_agency` and `list_publication_details` await
+  core's `look_up` on the same `params.AGENCIES`, which `tasks` hands `api.agency_find_all`
+  (sdk-core ADR-0074). Every answer that holds a release or a publication names the agencies of
+  the rows that it returns by `params.AGENCIES` in `meta.names`, through the models' `NamedBy`
+  (sdk-core ADR-0067), so `get_release` names there the agency of its one row alone.
+  `list_publications`, `list_publication_details` and `get_agency` name the acronym asked for
+  too, also where no row matches, and `meta.names` names one that the call looked up by the
+  title that ESMIS's own list holds for it (sdk-core ADR-0074, decision 4). As
   https://github.com/xippios/sdk-usda-esmis/pull/6 decided, its MCP tool keeps the default
   cap, 200 rows or 64 KB, and is never served the whole table at once; the cap is paged
   (sdk-core ADR-0061, decision 9), since a second run answers from the package and costs
@@ -291,10 +313,10 @@ where it changes them.
   `download_release_file/wasde1026_txt.json`, recorded whole), and two for the nightly run,
   the current WASDE `.txt` and that of release 95560 of September 2018 under the hashed
   path ("`Release.files` paths take two shapes"), each written to a temporary directory.
-- **Core.** The package depends on `xippios-core` 0.5.0 from PyPI (`core_version`
-  0.5.0, `~=0.5.0`; template v0.5.0), which carries `get_answer` and its `Answer`, the
+- **Core.** The package depends on `xippios-core` 0.5.6 from PyPI (`core_version`
+  0.5.6, `~=0.5.6`; template v0.5.1), which carries `get_answer` and its `Answer`, the
   one reader of JSON (sdk-core ADR-0037), the walk `fetch_pages` (ADR-0034), the response
   cache (ADR-0040; ADR-0061, decision 11), `check_dest` and the `BULK_TASKS` skip of
-  ADR-0040, `check` and `NamedBy` (ADR-0045, ADR-0067), ADR-0041's `published_at_naive`,
-  and the package contract that `mcp.py` builds from `tasks.py`, `build()` and `ENV_VARS`
-  (ADR-0063, decisions 7 and 8).
+  ADR-0040, `check`, `look_up`, which core has since 0.5.6, and `NamedBy` (ADR-0045, ADR-0074,
+  ADR-0067), ADR-0041's `published_at_naive`, and the package contract that `mcp.py` builds
+  from `tasks.py`, `build()` and `ENV_VARS` (ADR-0063, decisions 7 and 8).

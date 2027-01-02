@@ -30,7 +30,7 @@ the catalog past its first pages, is held offline on the recorded pages. Publica
 two that share the identifier ``AMS_1045``, whose lookup by number no recording holds
 (https://github.com/xippios/sdk-usda-esmis/issues/103).
 
-The run sends 27 or 28 requests, counted from the calls, a path read twice once: one each
+The tests send 27 or 28 requests, counted from the calls, a path read twice once: one each
 for the agencies, the publications' count, which ``list_publication_details``'s page 0 reads
 again from the cache, WAOB's publications, the search, the publication, WASDE's page 0, the
 catalog's page 0 and the October 2026 WASDE, two for the latest WASDE's file, two for
@@ -38,16 +38,19 @@ WASDE's pages 1 and 2, two for its pages 3 and 4, two or three for the catalog's
 on, as many as the releases of two weeks before page 1's newest fill, three for the refusals,
 one for the identifier with a space, two for the older file, two for WAOB by each key, two
 for publication 654 and its releases and one for publication 1443: at most 112 attempts with
-the client's four each.
+the client's four each. No test looks an acronym up in ESMIS's own list (sdk-core ADR-0074),
+since the packaged agency table holds ``WAOB``.
 
 The two packaged tables are held against upstream so: the agency table by core's nightly
 comparison, which fetches it through ``api.agency_find_all`` and compares it by acronym
 (``LIVE_LISTS``, sdk-core ADR-0055), and the publication table, 101 pages of
 ``esmis_api_publication_findAll``, by the reference refresh before each release, which walks
 it whole, and by the count of ``test_list_publications_live`` (``NO_LIVE_LIST``). Core's
-testing plugin prints the run's requests as ``requests sent by the live run: <n>``, the count
-in the log of ``live.yml``; core's response cache answers a second read of a path within its
-lifetime, so the run sends fewer requests than its calls.
+testing plugin prints the requests that the tests sent in one line, ``requests sent by the
+live run: <n>``: in the log of ``live.yml``, that line is the tests' part of the count a release
+cites (``/release-prep``), which adds the request that the job ``live`` sends before them. Core's
+response cache answers a second read of a path within its lifetime, so the tests send fewer
+requests than their calls.
 """
 
 import re
