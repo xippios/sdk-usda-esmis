@@ -50,7 +50,7 @@ def publication_column(column: str) -> PackagedCodes:
     Each value its own name, compared exactly, in the order of the first row that holds it, e.g.
     ``"Active"`` and ``"Inactive"`` for ``status``; ``frequency`` holds ``""`` beside the
     document's values, on publication 1172. Declared on its first use, since the table holds
-    2522 rows.
+    2523 rows.
 
     Args:
         column: One of ``PUBLICATION_COLUMNS``, e.g. ``"status"``.

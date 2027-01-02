@@ -28,7 +28,7 @@ repository root::
     uv run python scripts/refresh_reference.py --render-only    # the provenance rows alone
 
 The budget: 102 requests, the agency list and the 101 publication pages that the packaged
-table was fetched from (2522 publications), one more for each 25 publications upstream added
+table was fetched from (2523 publications), one more for each 25 publications upstream added
 since, each sent once, at the client's pace of 30 a minute, burst 1: about four minutes.
 ``--render-only`` sends none.
 """

@@ -8,10 +8,13 @@ live API answers differently, the wire wins for types, and `models.py` and
 file, and `FETCHED.md` lists it in a row of its own.
 
 Each note ends with its probe: the date, the operation or the page, and the sample. A
-sample recorded as a fixture is named by its path under `tests/fixtures/`. The walk of
-every publication on 2026-10-27 is kept as the packaged table,
-`src/xippios/usda/esmis/reference/publication.json`, whose `note` describes the walk. A
-page of the snapshot of 2026-10-27, which a later capture replaced, is named by its URL
+sample recorded as a fixture is named by its path under `tests/fixtures/`. A walk of
+every publication is kept as the packaged table of its day, whose `note` describes the
+walk: that of 2027-01-02 as the table that the package ships,
+`src/xippios/usda/esmis/reference/publication.json`, and that of 2026-10-27, which the
+later one replaced, by its URL at the commit that holds it,
+https://github.com/xippios/sdk-usda-esmis/blob/0cacb99c92884834ff0195a2a6ab62950e502108/src/xippios/usda/esmis/reference/publication.json.
+A page of the snapshot of 2026-10-27, which a later capture replaced, is named by its URL
 at the commit that holds it. A run of the live tests that a note rests on is named by its
 URL.
 
@@ -24,7 +27,7 @@ integer. The walk of every `/publication/findAll` page found 2522 publications w
 distinct ids, each a string of digits.
 
 Probe: 2026-10-27, `esmis_api_publication_findAll`, pages 0 to 100, one request a page;
-samples `publication_find_all/page0.json` and the packaged table's 2522 ids.
+samples `publication_find_all/page0.json` and the 2522 ids of the packaged table of that day.
 
 ### `agency`, `identifier` and `agency_acronym` are arrays
 
@@ -56,8 +59,8 @@ document's enumeration does not list. `status`, `subscribable` and `resource_typ
 only the document's values: 2033 `Active` and 489 `Inactive`, 2068 `Yes` and 454 `No`, and
 2404 `Report`, 78 `Statistical bulletin` and 40 `Dataset` of 2522 publications.
 
-Probe: 2026-10-27, `esmis_api_publication_findAll`, pages 0 to 100; sample the packaged
-table's row of publication 1172.
+Probe: 2026-10-27, `esmis_api_publication_findAll`, pages 0 to 100; sample the row of
+publication 1172 in the packaged table of that day.
 
 ### The list answers carry three more keys
 
@@ -170,10 +173,10 @@ each.
 
 Probe: 2026-10-27, `esmis_api_publication_findByIdentifier` for
 `Market and Trade Economics Division/FDS`, quoted whole; sample
-`publication_find_by_identifier/with_slash.json`, and the packaged table's 71 rows with
-an identifier that holds `/`, publication 654's among them. On 2026-12-03, one request each
-and without a key: `esmis_api_release_findByIdentifier`, page 0, for the same identifier,
-quoted whole; both lookups for `Market and Trade Economics Division`; and, for 654,
+`publication_find_by_identifier/with_slash.json`, and the 71 rows of the packaged table of
+that day with an identifier that holds `/`, publication 654's among them. On 2026-12-03, one
+request each and without a key: `esmis_api_release_findByIdentifier`, page 0, for the same
+identifier, quoted whole; both lookups for `Market and Trade Economics Division`; and, for 654,
 `esmis_api_publication_findById` and `esmis_api_release_findByPubId`, page 0; samples
 `release_find_by_identifier/with_slash.json`,
 `publication_find_by_identifier/with_space.json`,
@@ -192,7 +195,7 @@ release 794730 of 2025-09-26, which carries `AMS_1045` alone, before releases 42
 the list once for each agency acronym of its publication, `AMS` and `AMS-DA`, the two rows
 alike but for `agency_acronym`, and the pager counts rows: the page's 25 rows held twelve
 releases twice, 794730 to 420687, and the last, 420688, once, in its last row. The packaged
-table lists 94 identifiers that two publications share.
+table of 2026-10-27 lists 94 identifiers that two publications share.
 
 By its number each publication answers its own releases alone. `/release/findByPubId` counted
 2 for 1443, the two rows of 794730, and 704 on 29 pages for 2064, whose page 0 held releases
@@ -205,10 +208,10 @@ Probe: 2026-11-26, `esmis_api_publication_findByIdentifier` and
 without a key, which kept no answer; on 2026-11-27 the same two requests once more, which
 answered as on the day before; samples
 `publication_find_by_identifier/AMS_1045_2026_11_27.json` and
-`release_find_by_identifier/AMS_1045_2026_11_27_page0.json`, and the packaged table's rows
-of publications 1443 and 2064, which list the identifier. On 2026-12-03,
-`esmis_api_release_findByPubId`, page 0, for 1443 and 2064, one request each and without a
-key; samples `release_find_by_pub_id/1443_page0.json` and
+`release_find_by_identifier/AMS_1045_2026_11_27_page0.json`, and the rows of
+publications 1443 and 2064 in the packaged table of 2026-10-27, which list the identifier. On
+2026-12-03, `esmis_api_release_findByPubId`, page 0, for 1443 and 2064, one request each and
+without a key; samples `release_find_by_pub_id/1443_page0.json` and
 `release_find_by_pub_id/2064_page0.json`.
 
 ### The lookup of a release answers a row for each of its agencies
@@ -331,17 +334,23 @@ pages 0 to 23, the walk of the note before this one; samples
 title is `Test DDO`, under the agency `NASS`: page 0 of 2026-10-27 held three, 796113
 (2026-10-21), 796105 (2026-10-14) and 796098 (2026-09-28), each with three files named
 `test26` (`.pdf`, `.zip` and `.txt`), and page 1 of 2026-10-28 held 796098 again, the
-catalog three releases longer. The packaged table of 2026-10-27 lists no publication with
-the identifier `test`. `list_recent_releases` returns them as ESMIS lists them. The first 24
-pages of 2026-12-03 held eleven: the three above, five more of November 2026 on pages 0 and 1
-(796165, 796162, 796161, 796159 and 796137), and 795777, 795773 and 795769 on pages 15 and
-16, of which 795777 and 795773 list no file.
+catalog three releases longer. `list_recent_releases` returns the test releases as
+ESMIS lists them. The first 24 pages of 2026-12-03 held eleven: the three above, five more of
+November 2026 on pages 0 and 1 (796165, 796162, 796161, 796159 and 796137), and 795777,
+795773 and 795769 on pages 15 and 16, of which 795777 and 795773 list no file.
+
+The packaged table of 2026-10-27 lists no publication with the identifier `test`. That of
+2027-01-02 lists one, in its first row: 796215, titled `TEST OASB`, under the agency `NASS`,
+with the frequency `Other` and the status `Active`. Whether the test releases are its
+releases was not asked.
 
 Probe: 2026-10-27 and 2026-10-28, `esmis_api_release_findAll`, pages 0 and 1; samples
-`release_find_all/page0.json` and `release_find_all/page1.json`, and the packaged table's
-2522 rows. On 2026-12-03, `esmis_api_release_findAll`, pages 0 to 23; samples
-`release_find_all/2026_12_03_page0.json` to `release_find_all/2026_12_03_page3.json`, which
-hold eight of the eleven.
+`release_find_all/page0.json` and `release_find_all/page1.json`, and the 2522 rows of the
+packaged table of 2026-10-27. On 2026-12-03, `esmis_api_release_findAll`, pages 0 to 23;
+samples `release_find_all/2026_12_03_page0.json` to
+`release_find_all/2026_12_03_page3.json`, which hold eight of the eleven. On 2027-01-02,
+`esmis_api_publication_findAll`, pages 0 to 100, one request a page and without a key; sample
+the row of publication 796215 in the packaged table of that day.
 
 ### A publication's releases come newest first page by page
 

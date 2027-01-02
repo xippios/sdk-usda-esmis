@@ -106,15 +106,15 @@ len(list_releases(publication_id=654).data)  # 3, the releases of 654 alone
 get_agency("WAOB").data.id, get_agency(agency_id=3).data.acronym  # "3", "WAOB"
 ```
 
-`list_publications()` answers from the table of 2522 publications packaged with this
-version, fetched on 2026-10-27, without a request:
+`list_publications()` answers from the table of 2523 publications packaged with this
+version, fetched on 2027-01-02, without a request:
 
 ```python
 from xippios.usda.esmis import list_publications
 
 wheat = list_publications(search="wheat")  # id, identifier or title contains "wheat": 30
 ers = list_publications(agency_acronym="ERS")  # as list_agencies() spells it: 121
-ers.meta.retrieved_at  # 2026-10-27 17:24:48+00:00, when the table was fetched
+ers.meta.retrieved_at  # 2027-01-02 17:19:01+00:00, when the table was fetched
 ers.meta.endpoint  # "esmis_api_publication_findAll", the operation it came from
 active = list_publications(agency_acronym="ERS", status="Active")  # 16
 ```
@@ -134,12 +134,12 @@ from xippios.usda.esmis import list_publication_details
 waob = list_publication_details(agency_acronym="WAOB")  # 1 request: 2 publications
 waob.data[0].keywords[:3]  # ["dairy", "grains", "soybeans"]
 waob.data[1].title  # "Weekly Weather and Crop Bulletin"
-list_publication_details(page=0).meta.total  # 2522: every publication, on 101 pages
+list_publication_details(page=0).meta.total  # 2523: every publication, on 101 pages
 ```
 
 A walk of more than 24 pages is refused after its first request, naming `page`, as every
 publication's 101 are, while an agency's list of up to 600 publications answers whole. The
-packaged table counts 2,008 publications for AMS, 371 for NASS and 121 for ERS, but ESMIS's
+packaged table counts 2,008 publications for AMS, 372 for NASS and 121 for ERS, but ESMIS's
 own count of an agency is recorded for WAOB alone, and 2,007 of the 2,008 rows that list AMS
 list it beside one of its programs, such as `AMS-LPS`, which ESMIS's count of AMS may or may
 not take in.
@@ -191,7 +191,7 @@ exactly tasks.__all__, and tasks_write.__all__ where the package has write tasks
 | --- | --- | --- | --- |
 | `esmis_api_agency_findAll` | `list_agencies()` | `usda_esmis_list_agencies` | alpha |
 | `esmis_api_agency_findByAcronym`, after `esmis_api_agency_findAll` for an acronym that the packaged table lacks, or `esmis_api_agency_findById` for `agency_id` | `get_agency(agency_acronym=None, *, agency_id=None)`, one of the two | `usda_esmis_get_agency` | alpha |
-| `esmis_api_publication_findAll`, every page, packaged (fetched 2026-10-27; no request) | `list_publications(*, search=None, agency_acronym=None, status=None, frequency=None, resource_type=None)` | `usda_esmis_list_publications` | alpha |
+| `esmis_api_publication_findAll`, every page, packaged (fetched 2027-01-02; no request) | `list_publications(*, search=None, agency_acronym=None, status=None, frequency=None, resource_type=None)` | `usda_esmis_list_publications` | alpha |
 | `esmis_api_publication_findAll`, or `esmis_api_publication_findByAgency` for `agency_acronym`, after `esmis_api_agency_findAll` for one that the packaged table lacks, every page, at most 24, unless `page` is given | `list_publication_details(*, agency_acronym=None, page=None)`, every field of `Publication` | `usda_esmis_list_publication_details` | alpha |
 | `esmis_api_publication_search`, every page, at most 24, unless `page` is given | `search_publications(query, *, page=None)` | `usda_esmis_search_publications` | alpha |
 | `esmis_api_publication_findByIdentifier`, or `esmis_api_publication_findById` for `publication_id` | `get_publication(publication_identifier=None, *, publication_id=None)`, one of the two | `usda_esmis_get_publication` | alpha |

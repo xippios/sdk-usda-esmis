@@ -71,8 +71,8 @@ __all__ = [
 class Status(StrEnum):
     """A publication's ``status``: ``Active`` or ``Inactive``.
 
-    The document's enumeration of ``Publication.status``. The packaged table counts 2033
-    ``Active`` and 489 ``Inactive`` of 2522 publications.
+    The document's enumeration of ``Publication.status``. The packaged table counts 2034
+    ``Active`` and 489 ``Inactive`` of 2523 publications.
     """
 
     ACTIVE = "Active"
@@ -96,7 +96,7 @@ class ResourceType(StrEnum):
     """A publication's ``resource_type``: ``Report``, ``Dataset`` or ``Statistical bulletin``.
 
     The document's enumeration of ``Publication.resource_type``. The packaged table counts
-    2404 ``Report``, 78 ``Statistical bulletin`` and 40 ``Dataset`` of 2522 publications.
+    2405 ``Report``, 78 ``Statistical bulletin`` and 40 ``Dataset`` of 2523 publications.
     """
 
     REPORT = "Report"
@@ -177,8 +177,8 @@ class Publication(UpstreamModel):
     ``agency_acronym`` and no ``publication_agency_export_1``, and every one of the
     other four publication operations the reverse (``docs/upstream/OBSERVED.md``,
     "``agency_acronym`` comes from one operation alone"). Both are kept as upstream prints
-    them, neither merged into the other. Every other field was on all 2522 publications
-    of the walk, and is required.
+    them, neither merged into the other. Every other field was on all 2523 publications
+    of the walk that fetched the packaged table, and is required.
 
     Attributes:
         id: ``id``, a string of digits, e.g. ``"1659"``; the ``publicationId`` of
@@ -192,7 +192,7 @@ class Publication(UpstreamModel):
         frequency: ``frequency``, text; the document lists ``Daily``, ``Bi-weekly``,
             ``Weekly``, ``Monthly``, ``Annually``, ``Seasonal``, ``Other`` and ``Not
             specified``. The packaged table counts 842 ``Weekly``, 693 ``Daily``, 329
-            ``Not specified``, 212 ``Other``, 180 ``Annually``, 178 ``Monthly``, 84
+            ``Not specified``, 213 ``Other``, 180 ``Annually``, 178 ``Monthly``, 84
             ``Seasonal``, 3 ``Bi-weekly`` and one ``""`` (publication 1172), which the
             document does not list, so it stays ``str``.
         status: ``status``, a ``Status``, e.g. ``Status.ACTIVE`` (``"Active"``).
