@@ -119,10 +119,10 @@ ers.meta.endpoint  # "esmis_api_publication_findAll", the operation it came from
 active = list_publications(agency_acronym="ERS", status="Active")  # 16
 ```
 
-An acronym the packaged agency table lacks raises `UnknownCode`, an
-`InvalidRequestError` naming the closest (`"ers"`: did you mean `ERS`?), and so does a
-`status`, `frequency` or `resource_type` that its column never holds, naming every value it
-holds (`"active"`: one of `'Active'`, `'Inactive'`).
+`list_publications` refuses an acronym the packaged agency table lacks with `UnknownCode`, an
+`InvalidRequestError` naming the closest (`"ers"`: did you mean `ERS`?), and so a `status`,
+`frequency` or `resource_type` that its column never holds, naming every value it holds
+(`"active"`: one of `'Active'`, `'Inactive'`).
 
 `list_publication_details` reads the publications live with all fifteen fields of
 `Publication`, the keywords, the description and the coming release times among them, an
@@ -143,6 +143,16 @@ packaged table counts 2,008 publications for AMS, 371 for NASS and 121 for ERS, 
 own count of an agency is recorded for WAOB alone, and 2,007 of the 2,008 rows that list AMS
 list it beside one of its programs, such as `AMS-LPS`, which ESMIS's count of AMS may or may
 not take in.
+
+`get_agency` and `list_publication_details` take an agency that ESMIS added after this version
+was built. An acronym that the packaged agency table lacks costs one request for ESMIS's own
+list, which the process keeps a day: where that list holds it, the call goes on and
+`meta.names` names the agency, and where it lacks it too, as it does `"waob"`, the call raises
+`UnknownCode` with the day the list was read and its closest acronyms. So one call of
+`get_agency` sends at most 2 requests, and one of `list_publication_details` at most 25, the
+agency list and a walk's 24 pages, or 2 with `page`. An acronym that the packaged table holds
+sends nothing more, and `list_publications`, which answers from the package, takes that
+table's acronyms alone.
 
 ## MCP
 
@@ -180,9 +190,9 @@ exactly tasks.__all__, and tasks_write.__all__ where the package has write tasks
 | Upstream operation | Task function | MCP tool | Status |
 | --- | --- | --- | --- |
 | `esmis_api_agency_findAll` | `list_agencies()` | `usda_esmis_list_agencies` | alpha |
-| `esmis_api_agency_findByAcronym`, or `esmis_api_agency_findById` for `agency_id` | `get_agency(agency_acronym=None, *, agency_id=None)`, one of the two | `usda_esmis_get_agency` | alpha |
+| `esmis_api_agency_findByAcronym`, after `esmis_api_agency_findAll` for an acronym that the packaged table lacks, or `esmis_api_agency_findById` for `agency_id` | `get_agency(agency_acronym=None, *, agency_id=None)`, one of the two | `usda_esmis_get_agency` | alpha |
 | `esmis_api_publication_findAll`, every page, packaged (fetched 2026-10-27; no request) | `list_publications(*, search=None, agency_acronym=None, status=None, frequency=None, resource_type=None)` | `usda_esmis_list_publications` | alpha |
-| `esmis_api_publication_findAll`, or `esmis_api_publication_findByAgency` for `agency_acronym`, every page, at most 24, unless `page` is given | `list_publication_details(*, agency_acronym=None, page=None)`, every field of `Publication` | `usda_esmis_list_publication_details` | alpha |
+| `esmis_api_publication_findAll`, or `esmis_api_publication_findByAgency` for `agency_acronym`, after `esmis_api_agency_findAll` for one that the packaged table lacks, every page, at most 24, unless `page` is given | `list_publication_details(*, agency_acronym=None, page=None)`, every field of `Publication` | `usda_esmis_list_publication_details` | alpha |
 | `esmis_api_publication_search`, every page, at most 24, unless `page` is given | `search_publications(query, *, page=None)` | `usda_esmis_search_publications` | alpha |
 | `esmis_api_publication_findByIdentifier`, or `esmis_api_publication_findById` for `publication_id` | `get_publication(publication_identifier=None, *, publication_id=None)`, one of the two | `usda_esmis_get_publication` | alpha |
 | `esmis_api_release_findByIdentifier`, or `esmis_api_release_findByPubId` for `publication_id`, pages walked from 0 down to `since` (to the first page whose newest release is dated before it), at most 24, unless `page` is given | `list_releases(publication_identifier=None, *, publication_id=None, since=None, until=None, page=None)`, one of the first two | `usda_esmis_list_releases` | alpha |

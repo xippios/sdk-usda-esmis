@@ -11,8 +11,9 @@ them, in the file shape of core's `PackagedList` (`param`, `endpoint`, `fetched`
   `status`, `resource_type`), a projection of `Publication`; `list_publications` answers
   from it.
 - `agency.json`: every agency `esmis_api_agency_findAll` lists, every field of `Agency`;
-  `list_publications` checks its `agency_acronym` against it. `list_agencies` stays
-  live: it asks upstream.
+  `list_publications` checks its `agency_acronym` against it, and `get_agency` and
+  `list_publication_details` look an acronym that it lacks up in the list that ESMIS serves.
+  `list_agencies` stays live: it asks upstream.
 
 They load through `xippios.core.PackagedList`, which also builds the answer's `meta`
 (`retrieved_at` the file's `fetched`, `endpoint` the operationId):

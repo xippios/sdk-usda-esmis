@@ -26,8 +26,9 @@ ADR-0021).
 The agency acronyms that a release and a publication carry, ``agency_acronym`` and
 ``publication_agency_export_1``, are marked by ``NamedBy`` with the packaged agency list,
 ``params.AGENCIES``, so every answer that holds one names its agencies by their titles in
-``meta.names``, and an acronym the packaged list lacks is left out of the names and said in
-``meta.notes`` (conventions §4; sdk-core ADR-0067, decision 6).
+``meta.names``, and an acronym that the packaged list lacks and no look-up of the call admitted
+(sdk-core ADR-0074, decision 4) is left out of the names and said in ``meta.notes`` (conventions
+§4; sdk-core ADR-0067, decision 6).
 
 Every model keeps ``UpstreamModel``'s ``extra="ignore"``: a key upstream sends that a
 model does not name is dropped when parsed, never refused. That is how
