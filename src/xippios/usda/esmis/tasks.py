@@ -17,11 +17,13 @@ What every task follows:
   ``meta.total`` is ``pager.total_results`` of the last page fetched for the four paged
   list tasks (sdk-core ADR-0034), ``None`` elsewhere.
   ``meta.retrieved_at`` is the client's time of the answer, the oldest where a task reads
-  several, a walk's pages or a release and its file (sdk-core ADR-0037; conventions §4):
+  several, a walk's pages or a release and its file, never that of the agency list that a
+  look-up reads (sdk-core ADR-0037; conventions §4):
   the client keeps upstream's answers in core's response cache for 300 s, so a cached
   answer's time is when it was stored. ``list_publications`` carries the packaged table's
   ``fetched``. ``meta.names`` names the agency of every release and publication an answer
-  holds, and the acronym a call asks for, by the packaged agency list (sdk-core ADR-0067).
+  holds, and the acronym a call asks for, by the packaged agency list (sdk-core ADR-0067),
+  and an acronym that the call looked up by ESMIS's own (sdk-core ADR-0074, decision 4).
 - Keys: ``get_publication`` and ``list_releases`` take a publication's identifier or its number,
   ``publication_id``, and ``get_agency`` an agency's acronym or its number, ``agency_id``
   (https://github.com/xippios/sdk-usda-esmis/issues/88). Each takes exactly one of its two and
@@ -30,6 +32,14 @@ What every task follows:
   request (``_number``). ``publication_identifier`` keeps 0.4.0's type, ``str`` alone, so the
   MCP layer hands every text on as the identifier, ``"null"`` and ``"[1]"`` among them
   (``_NOT_GIVEN``), and a tool reads a ``null`` there as the key left out (``_TextKey``).
+- An agency's acronym: ``get_agency`` and ``list_publication_details`` take one that the
+  packaged agency table holds as it is, and look one that it lacks up in ESMIS's own list,
+  ``esmis_api_agency_findAll``: one request for the list, which core keeps a day for the process
+  (``_look_up_agency``; conventions §5; sdk-core ADR-0074). An acronym that ESMIS added since the
+  table was fetched is admitted, and one that the list lacks too is refused with core's
+  ``UnknownCode``, naming the day the list was read and its closest acronyms, since ESMIS answers
+  an unknown acronym with an empty list. The look-up comes after every check that sends nothing
+  and before every other request of the call. ``list_publications`` looks nothing up.
 - The packaged answer: ``list_publications`` answers from ``reference/publication.json``,
   the table ``scripts/refresh_reference.py`` wrote from every page of
   ``esmis_api_publication_findAll``, and checks its ``agency_acronym`` against
@@ -38,20 +48,21 @@ What every task follows:
   core's ``PackagedList``, without a request. ``list_publications``'s ``meta`` is
   ``PackagedList.meta``'s (sdk-core ADR-0041, decision 1): ``retrieved_at`` the table's
   ``fetched``, ``endpoint`` the operationId it came from, ``vintage``, ``published_at`` and
-  ``total`` empty. An acronym the agency table lacks is refused with core's ``UnknownCode``, an
-  ``InvalidRequestError``, naming the closest, and a value that a column never holds with the
-  values it holds. ``list_publication_details`` reads the same publications live, page by
-  page, with all fifteen fields of ``Publication``, its ``meta`` that of a paged list task.
+  ``total`` empty. It refuses an acronym that the agency table lacks with core's
+  ``UnknownCode``, an ``InvalidRequestError``, naming the closest, and a value that a column
+  never holds with the values it holds. ``list_publication_details`` reads the same
+  publications live, page by page, with all fifteen fields of ``Publication``, its ``meta`` that
+  of a paged list task.
 - Absence, as recorded per lookup: an unknown number, a release's, a publication's or an
   agency's, answers HTTP 404, raised by ``_client.classify`` as ``NotFoundError``, from
   ``list_releases`` too, since ESMIS refuses the publication; an unknown publication
   identifier answers HTTP 200 with nothing, which the single-record task ``get_publication``
   raises as ``NotFoundError`` (conventions §5) and the list task ``list_releases`` returns as
-  the empty list with ``meta.total`` 0, as the pager says, and a note that says so. An
-  identifier carrying ``/`` is refused by ESMIS's web server, raised as
-  ``InvalidRequestError`` naming ``publication_id``, which reaches every publication. An
-  acronym that the packaged agency table lacks is refused before any request, since ESMIS
-  answers it with an empty list (conventions §5).
+  the empty list with ``meta.total`` 0, as the pager says, and a note that says so: a list
+  under a record that upstream lacks answers as upstream does (sdk-core ADR-0061, decision 6,
+  amendment 2026-12-28, point a). An identifier carrying ``/`` is refused by ESMIS's web
+  server, raised as ``InvalidRequestError`` naming ``publication_id``, which reaches every
+  publication.
 - Paging: pages are 0-based and hold 25 items. ``page`` given returns that page; omitted,
   core's ``fetch_pages`` walks them from page 0 under one bound, ``WALK_PAGES``, for
   Python and MCP alike, and refuses a walk that needs more pages, after its first request
@@ -199,11 +210,13 @@ PAGE_SIZE = 25
 """Items on a page of every paged operation, a size no documented parameter changes."""
 
 WALK_PAGES = 24
-"""The most pages, so the most requests, that one call of a walking task sends.
+"""The most pages that one walk reads, one request each.
 
-One bound for Python and MCP alike, core's form of it (sdk-core ADR-0034, amendment
-2026-11-24; ADR-0061, decision 8): 600 items for at most 24 requests, 96 attempts with the
-client's four each, as sdk-cashctrl's walks have it
+It bounds the walk and not the whole call: ``list_publication_details`` sends one request more
+where it looks an acronym up (``_look_up_agency``), at most 25, and the other walking tasks send
+none beside their walk. One bound for Python and MCP alike, core's form of it (sdk-core
+ADR-0034, amendment 2026-11-24; ADR-0061, decision 8): 600 items for at most 24 requests, 96
+attempts with the client's four each, as sdk-cashctrl's walks have it
 (https://github.com/xippios/sdk-cashctrl/issues/135, part 4)."""
 
 AGENCY_LIST = "esmis_api_agency_findAll"
@@ -601,6 +614,29 @@ async def list_agencies_async() -> Result[list[Agency]]:
     return Result(data=answer.payload, meta=_meta(AGENCY_LIST, [answer.retrieved_at], {}))
 
 
+async def _look_up_agency(agency_acronym: str) -> None:
+    """Refuse an acronym that neither the packaged agency table nor ESMIS's own list holds.
+
+    Core's ``look_up`` (conventions §5; sdk-core ADR-0074). An acronym of the table sends nothing.
+    For another ``esmis_api_agency_findAll`` is read, one request, and kept a day for the
+    process, and an acronym of that list goes on, named in ``meta.names`` by the task's
+    ``names_codes``. A task awaits it after every check that sends nothing and before its own
+    requests. Core does not tell the task whether the list was read, so a refusal that the task
+    makes after its own requests names those alone.
+
+    Raises:
+        InvalidRequestError: The acronym is no text, without a request.
+        UnknownCode: ESMIS's list lacks the acronym too; it names the day on which that list was
+            read and its closest acronyms.
+    """
+    await AGENCIES.look_up(
+        "agency_acronym",
+        agency_acronym,
+        api.agency_find_all,
+        reason="ESMIS answers an acronym that it does not know with an empty list.",
+    )
+
+
 @names_codes(agency_acronym=AGENCIES)
 async def get_agency_async(
     agency_acronym: str | None = None, *, agency_id: int | str | None = None
@@ -609,14 +645,17 @@ async def get_agency_async(
 
     Pass exactly one of the two. One request: ``esmis_api_agency_findByAcronym``, or
     ``esmis_api_agency_findById`` for ``agency_id``; ``list_agencies`` answers all of them, with
-    the same fields, in one request too. An acronym that the packaged agency table lacks raises
-    ``InvalidRequestError`` naming the closest, before any request, and a number ESMIS does not
-    know ``NotFoundError`` (HTTP 404).
+    the same fields, in one request too. An acronym that the packaged agency table lacks costs
+    one request more, for ESMIS's own list (``esmis_api_agency_findAll``), kept a day, so one
+    call sends at most 2 requests, 8 attempts with the client's retries. One that ESMIS's list
+    lacks too raises ``InvalidRequestError`` naming the closest, and a number ESMIS does not know
+    ``NotFoundError`` (HTTP 404).
 
     Args:
         agency_acronym: An agency's ``acronym``, spelled exactly as ``list_agencies`` spells
             it: one of ``"FAS"``, ``"ERS"``, ``"WAOB"``, ``"NASS"``, ``"AMS"``, ``"AMS-CT"``,
-            ``"AMS-DA"``, ``"AMS-SC"``, ``"AMS-LPS"`` as packaged.
+            ``"AMS-DA"``, ``"AMS-SC"``, ``"AMS-LPS"`` as packaged, or one that ESMIS added
+            since, looked up in ``esmis_api_agency_findAll``.
         agency_id: An agency's ``id``, as a number or as its text, e.g. ``3`` or ``"3"``
             (WAOB), in place of ``agency_acronym``.
     """
@@ -626,11 +665,7 @@ async def get_agency_async(
         agency = _one(answer.payload, f"agency {key}", f"/api/v1/agency/findById/{key}")
         meta = _meta(AGENCY_BY_ID, [answer.retrieved_at], {"agency_id": key})
         return Result(data=agency, meta=meta)
-    AGENCIES.check(
-        "agency_acronym",
-        key,
-        reason="ESMIS answers an acronym that it does not know with an empty list.",
-    )
+    await _look_up_agency(key)
     answer = await api.agency_find_by_acronym(key)
     agency = _one(answer.payload, f"agency {key!r}", _path("agency/findByAcronym", key))
     meta = _meta(AGENCY, [answer.retrieved_at], {"agency_acronym": key})
@@ -747,30 +782,28 @@ async def list_publication_details_async(
 
     One request per page of 25, in upstream order: ``esmis_api_publication_findAll``, or
     ``esmis_api_publication_findByAgency`` for ``agency_acronym``. ``page`` given returns that
-    page; omitted, the pages are walked from page 0, at most 24 requests, 96 attempts with the
-    client's retries, and a list of more than 24 pages is refused after its first request,
-    naming ``page``, as every publication (101 pages) is, while an agency's list of up to 600
-    answers whole. ``list_publications`` answers eight of the fields from the packaged
-    table without a request. Agencies stand in ``agency_acronym`` on the whole list and in
-    ``publication_agency_export_1`` on an agency's, as upstream prints them. ``meta.total`` is
-    upstream's count. An ``agency_acronym`` the packaged agency table lacks raises
-    ``InvalidRequestError`` naming the closest, before any request.
+    page; omitted, the pages are walked from page 0, and a list over 24 pages (600
+    publications), as the whole list's 101, is refused after the first, naming ``page``. An
+    ``agency_acronym`` the packaged agency table lacks costs one request more, for ESMIS's own
+    list (``esmis_api_agency_findAll``), kept a day, and raises ``InvalidRequestError`` naming
+    the closest where that lacks it too. One call sends at most 25 requests, 100 attempts with
+    retries, and with ``page`` 2 requests, 8 attempts. ``list_publications`` answers eight fields
+    from the packaged table without a request. Agencies stand in ``agency_acronym`` on the whole
+    list and in ``publication_agency_export_1`` on an agency's. ``meta.total`` is upstream's
+    count.
 
     Args:
         agency_acronym: An agency's ``acronym``, spelled exactly as ``list_agencies`` spells
             it, e.g. ``"WAOB"`` (2 publications), ``"ERS"``; one of ``"FAS"``, ``"ERS"``,
             ``"WAOB"``, ``"NASS"``, ``"AMS"``, ``"AMS-CT"``, ``"AMS-DA"``, ``"AMS-SC"``,
-            ``"AMS-LPS"`` as packaged. ``None`` (the default) lists every publication.
+            ``"AMS-LPS"`` as packaged, or one that ESMIS added since, looked up in
+            ``esmis_api_agency_findAll``. ``None`` (the default) lists every publication.
         page: A 0-based page of 25, e.g. ``0``; ``None`` (the default) walks the pages.
     """
     if agency_acronym is None:
         endpoint, path = PUBLICATION_LIST, "/api/v1/publication/findAll"
     else:
-        AGENCIES.check(
-            "agency_acronym",
-            agency_acronym,
-            reason="ESMIS answers an acronym that it does not know with an empty list.",
-        )
+        await _look_up_agency(agency_acronym)
         endpoint, path = PUBLICATIONS_BY_AGENCY, _path("publication/findByAgency", agency_acronym)
     request = {"agency_acronym": agency_acronym, "page": page}
     if page is not None:
@@ -927,7 +960,9 @@ async def list_releases_async(
         publication_id: A publication's ``id``, as a number or as its text, e.g. ``1659`` or
             ``"1659"`` (WASDE), ``654``, in place of ``publication_identifier`` and never
             beside it: the publication's own releases alone (``esmis_api_release_findByPubId``).
-            One ESMIS does not know raises ``NotFoundError`` (HTTP 404).
+            One ESMIS does not know raises ``NotFoundError`` (HTTP 404), where an unknown
+            identifier gives the empty list, each as ESMIS answers it (sdk-core ADR-0061,
+            decision 6).
         since: The earliest release date to keep, e.g. ``2026-01-01`` (a date); without
             ``page`` the walk reads one page past the last release it keeps, and a walk
             that 24 pages do not end is refused after them, naming ``page``, as WASDE's is

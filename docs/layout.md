@@ -27,10 +27,11 @@ src/xippios/usda/esmis/
                    publication_find_by_id, publication_find_by_identifier,
                    publication_search, release_find_all, release_find_by_id,
                    release_find_by_identifier and release_find_by_pub_id
-  params.py        also AGENCIES, the agency table's acronyms and titles, which
-                   list_publications, list_publication_details and get_agency check and the
-                   models' NamedBy reads, and publication_column, the values of a column of
-                   the publication table, which list_publications checks its filters by
+  params.py        also AGENCIES, the agency table's acronyms and titles, by which
+                   list_publications checks an acronym, get_agency and
+                   list_publication_details look one up and the models' NamedBy names one, and
+                   publication_column, the values of a column of the publication table, which
+                   list_publications checks its filters by
   reference/       agency.json, every agency, and publication.json, every publication of
                    publication/findAll in PublicationRow's eight columns
 tests/

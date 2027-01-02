@@ -35,9 +35,11 @@ lookups. The answers recorded by a publication's number, 1659 on 2026-10-27 and 
 2064 on 2026-12-03 (``publication_find_by_id`` and ``release_find_by_pub_id``), are what
 ``get_publication`` and ``list_releases`` answer for a ``publication_id``. The lookup of
 release 794730, recorded on 2027-01-02 (``release_find_by_id/794730.json``), prints the
-release for two agencies, of which ``get_release`` answers the first and names the other. The
-download is checked by path, size and content type, never by what the file says (sdk-core
-ADR-0020).
+release for two agencies, of which ``get_release`` answers the first and names the other. No
+recording holds an agency that ESMIS added after the package was built, so the tests of the
+look-up read ``newer_agency``, the recorded list of agencies with a tenth added in memory, and
+give recorded publications its acronym, as each says. The download is checked by path, size and
+content type, never by what the file says (sdk-core ADR-0020).
 """
 
 import importlib
@@ -350,20 +352,6 @@ def test_get_agency(
     assert sent_urls(route) == [url]
 
 
-def test_get_agency_refuses_an_acronym_the_agency_table_lacks(
-    respx_mock: respx.MockRouter,
-) -> None:
-    """ESMIS answers an unknown acronym with an empty list, so the packaged table's check comes
-    first (conventions §5)."""
-    with pytest.raises(UnknownCode) as caught:
-        tasks.get_agency("waob")
-    message = str(caught.value)
-    assert message.startswith("'waob' is not an agency_acronym in the packaged agency list")
-    assert NOTHING_SENT in message
-    assert "Did you mean WAOB (World Agricultural Outlook Board)?" in message
-    assert respx_mock.calls.call_count == 0
-
-
 def test_get_agency_by_an_unknown_number_is_not_found(replay_fixture: ReplayFixture) -> None:
     route = replay_fixture("agency_find_by_id", "unknown")
     with pytest.raises(NotFoundError) as caught:
@@ -393,6 +381,220 @@ def test_get_agency_whose_acronym_esmis_dropped_is_not_found(
         "ESMIS has no agency 'WAOB': GET /api/v1/agency/findByAcronym/WAOB answered no result"
     )
     assert len(sent_urls(route)) == 1
+
+
+AGENCY_LIST = f"{API}/agency/findAll"
+NEWER, NEWER_TITLE = "AMS-NEW", "Program added since"
+"""The agency that ``newer_agency`` adds to ESMIS's list, which the packaged table lacks."""
+NEWER_LOOKUP = f"{API}/agency/findByAcronym/{NEWER}"
+NEWER_PUBLICATIONS = f"{API}/publication/findByAgency/{NEWER}"
+
+BY_ACRONYM: dict[str, Callable[[str], Result[Any]]] = {
+    "get_agency": lambda acronym: tasks.get_agency(acronym),
+    "list_publication_details": lambda acronym: tasks.list_publication_details(
+        agency_acronym=acronym
+    ),
+    "list_publication_details-page": lambda acronym: tasks.list_publication_details(
+        agency_acronym=acronym, page=0
+    ),
+}
+"""Each call that looks an acronym up, by its task, the walk and the one page apart."""
+
+
+def urls_sent(respx_mock: respx.MockRouter) -> list[str]:
+    """Every URL that the test's calls sent, over every route, in order."""
+    return [str(call.request.url) for call in respx_mock.calls]
+
+
+@pytest.fixture
+def newer_agency(respx_mock: respx.MockRouter) -> respx.Route:
+    """ESMIS's list of agencies with one that it added since, and the lookup of that agency.
+
+    NOT RECORDED: ``agency_find_all/all.json`` and ``agency_find_by_acronym/waob.json`` as
+    recorded on 2026-10-27, WAOB's record added to the first and changed in the second under
+    an id, an acronym and a title of this test's own, forms upstream was not seen to send
+    (conventions §10, kind 4).
+
+    Returns:
+        The route of the list, whose ``sent_urls`` says whether a look-up read it.
+    """
+    (waob,) = recorded_body("agency_find_by_acronym", "waob")
+    added = waob | {"id": "10", "acronym": NEWER, "title": NEWER_TITLE}
+    respx_mock.get(NEWER_LOOKUP).respond(json=[added])
+    listed = [*recorded_body("agency_find_all", "all"), added]
+    return respx_mock.get(AGENCY_LIST).respond(json=listed)
+
+
+def serve_the_newer_agency_s_publications(respx_mock: respx.MockRouter, rows: int) -> None:
+    """Serve ``rows`` publications of the newer agency, at most 25 of them on every page.
+
+    NOT RECORDED: ``publication_find_by_agency/waob_page0.json`` as recorded on 2026-10-27, in
+    memory its two publications given the newer acronym and repeated, and its pager's counts
+    changed to ``rows``, a form upstream was not seen to send (conventions §10, kind 4).
+    """
+    body = recorded_body("publication_find_by_agency", "waob_page0")
+    both = [row | {"publication_agency_export_1": [NEWER]} for row in body["results"]]
+    body["results"] = [both[number % 2] for number in range(min(rows, 25))]
+    body["pager"] |= {"total_results": rows, "total_pages": -(-rows // 25)}
+    respx_mock.get(NEWER_PUBLICATIONS).respond(json=body)
+
+
+def test_get_agency_admits_an_agency_that_esmis_added(
+    newer_agency: respx.Route, respx_mock: respx.MockRouter
+) -> None:
+    """The acronym costs the one request for ESMIS's list, the lookup follows, and the answer
+    names the agency by that list (conventions §5; sdk-core ADR-0074, decisions 1 and 4)."""
+    result = tasks.get_agency(NEWER)
+    assert urls_sent(respx_mock) == [AGENCY_LIST, NEWER_LOOKUP]
+    assert (result.data.id, result.data.acronym, result.data.title) == ("10", NEWER, NEWER_TITLE)
+    assert result.meta.endpoint == "esmis_api_agency_findByAcronym"
+    assert result.meta.request == {"agency_acronym": NEWER}
+    assert result.meta.names == {"agency_acronym": {NEWER: NEWER_TITLE}}
+    assert result.meta.notes == []
+
+
+@pytest.mark.parametrize("call", ["list_publication_details", "list_publication_details-page"])
+def test_list_publication_details_admits_an_agency_that_esmis_added(
+    newer_agency: respx.Route, respx_mock: respx.MockRouter, call: str
+) -> None:
+    """The name of the look-up stands for the acronym asked for and for the publications' own,
+    which the packaged table does not name, so no note says that one has no name (sdk-core
+    ADR-0074, decision 4)."""
+    serve_the_newer_agency_s_publications(respx_mock, 2)
+    result = BY_ACRONYM[call](NEWER)
+    assert urls_sent(respx_mock) == [AGENCY_LIST, f"{NEWER_PUBLICATIONS}?page=0"]
+    assert [publication.id for publication in result.data] == ["1659", "1699"]
+    assert result.meta.endpoint == "esmis_api_publication_findByAgency"
+    assert result.meta.request["agency_acronym"] == NEWER
+    assert result.meta.total == 2
+    newer = {NEWER: NEWER_TITLE}
+    assert result.meta.names == {"agency_acronym": newer, "publication_agency_export_1": newer}
+    assert result.meta.notes == []
+
+
+@pytest.mark.parametrize(
+    ("call", "acronym", "closest"),
+    [
+        ("get_agency", "waob", "WAOB (World Agricultural Outlook Board)"),
+        ("list_publication_details", "ers", "ERS (Economic Research Service)"),
+        ("list_publication_details-page", "ers", "ERS (Economic Research Service)"),
+    ],
+    ids=BY_ACRONYM,
+)
+def test_an_acronym_that_esmis_s_list_lacks_too_is_refused_once_it_was_read(
+    replay_fixture: ReplayFixture,
+    respx_mock: respx.MockRouter,
+    call: str,
+    acronym: str,
+    closest: str,
+) -> None:
+    """ESMIS answers an unknown acronym with nothing (``agency_find_by_acronym/unknown.json``,
+    ``publication_find_by_agency/unknown.json``), so the task asks for no record: the refusal
+    names the day on which ESMIS's list was read and that list's closest acronym
+    (conventions §5; sdk-core ADR-0074, decision 2)."""
+    replay_fixture("agency_find_all", "all")
+    before = datetime.now(UTC)
+    with pytest.raises(UnknownCode) as caught:
+        BY_ACRONYM[call](acronym)
+    refusal = caught.value
+    assert isinstance(refusal.fetched, datetime)
+    assert_time_between(refusal.fetched, before, datetime.now(UTC))
+    assert str(refusal) == (
+        f"{acronym!r} is not an agency_acronym in the agency list as upstream serves it (read "
+        f"{refusal.fetched:%Y-%m-%d}). The list was read and nothing else was sent. Did you mean "
+        f"{closest}? ESMIS answers an acronym that it does not know with an empty list."
+    )
+    assert urls_sent(respx_mock) == [AGENCY_LIST]
+
+
+@pytest.mark.parametrize("call", BY_ACRONYM)
+def test_the_closest_acronyms_are_those_of_esmis_s_own_list(
+    newer_agency: respx.Route, respx_mock: respx.MockRouter, call: str
+) -> None:
+    with pytest.raises(UnknownCode) as caught:
+        BY_ACRONYM[call]("AMS-NE")
+    assert caught.value.closest[0] == (NEWER, NEWER_TITLE)
+    assert urls_sent(respx_mock) == [AGENCY_LIST]
+
+
+def test_esmis_s_list_is_read_once_a_day(
+    newer_agency: respx.Route, respx_mock: respx.MockRouter
+) -> None:
+    """Whichever task reads it, and for a refusal too, which then sends nothing. The response
+    cache is emptied after the first call, so what answers is the kept list and not the answer
+    of 300 seconds (sdk-core ADR-0074, decision 1)."""
+    serve_the_newer_agency_s_publications(respx_mock, 2)
+    tasks.get_agency(NEWER)
+    assert isinstance(_client.config.cache, MemoryCache)
+    _client.config.cache.clear()
+    details = tasks.list_publication_details(agency_acronym=NEWER, page=0)
+    assert details.meta.names["agency_acronym"] == {NEWER: NEWER_TITLE}
+    with pytest.raises(UnknownCode) as caught:
+        tasks.get_agency("waob")
+    assert NOTHING_SENT in str(caught.value)
+    assert sent_urls(newer_agency) == [AGENCY_LIST]
+    assert urls_sent(respx_mock) == [AGENCY_LIST, NEWER_LOOKUP, f"{NEWER_PUBLICATIONS}?page=0"]
+
+
+@pytest.mark.parametrize("call", BY_ACRONYM)
+def test_a_packaged_acronym_sends_no_request_for_esmis_s_list(
+    newer_agency: respx.Route, replay_fixture: ReplayFixture, call: str
+) -> None:
+    replay_fixture("agency_find_by_acronym", "waob")
+    replay_fixture("publication_find_by_agency", "waob_page0")
+    assert BY_ACRONYM[call]("WAOB").meta.names["agency_acronym"] == WAOB
+    assert sent_urls(newer_agency) == []
+
+
+def test_list_publications_refuses_a_newer_acronym_by_the_packaged_table_alone(
+    newer_agency: respx.Route, respx_mock: respx.MockRouter
+) -> None:
+    """It answers from the package, so it sends nothing and reads no list that a look-up of
+    another task kept (sdk-core ADR-0074, decision 3)."""
+    assert tasks.get_agency(NEWER).data.acronym == NEWER
+    before = urls_sent(respx_mock)
+    with pytest.raises(UnknownCode) as caught:
+        tasks.list_publications(agency_acronym=NEWER)
+    assert caught.value.fetched == PackagedList.load(PACKAGE, "agency").fetched
+    assert NOTHING_SENT in str(caught.value)
+    assert urls_sent(respx_mock) == before
+
+
+@pytest.mark.parametrize(
+    ("call", "requests"),
+    [
+        ("get_agency", 2),
+        ("list_publication_details", 25),
+        ("list_publication_details-page", 2),
+    ],
+    ids=BY_ACRONYM,
+)
+def test_one_call_sends_the_most_requests_that_its_description_states(
+    newer_agency: respx.Route, respx_mock: respx.MockRouter, call: str, requests: int
+) -> None:
+    """The look-up with the one lookup, with the 24 pages of a walk, and with the one page, each
+    request in the client's four attempts at most (conventions §8; sdk-core ADR-0061,
+    decision 8)."""
+    serve_the_newer_agency_s_publications(respx_mock, tasks.WALK_PAGES * tasks.PAGE_SIZE)
+    BY_ACRONYM[call](NEWER)
+    sent = urls_sent(respx_mock)
+    assert sent[0] == AGENCY_LIST
+    assert len(sent) == requests
+    description = (getattr(tasks, call.split("-")[0]).__doc__ or "").split("Args:")[0]
+    stated = re.findall(r"(\d+) requests, (\d+) attempts", " ".join(description.split()))
+    assert (str(requests), str(requests * _client.config.retry.max_attempts)) in stated
+
+
+@pytest.mark.anyio
+async def test_the_tools_that_look_an_acronym_up_name_esmis_s_list() -> None:
+    """In the description and on the argument's own line, which an agent reads in the schema
+    (conventions §8). ``list_publications`` names no such list, since it reads none."""
+    tools = {tool.name: tool for tool in await server.list_tools()}
+    for task in ("get_agency", "list_publication_details", "list_publications"):
+        tool = tools[f"usda_esmis_{task}"]
+        argument = tool.input_schema["properties"]["agency_acronym"]["description"]
+        for text in (tool.description or "", argument):
+            assert (f"``{tasks.AGENCY_LIST}``" in text) is (task != "list_publications"), task
 
 
 def packaged_file(name: str) -> dict[str, Any]:
@@ -884,20 +1086,6 @@ def test_list_publication_details_without_page_is_refused_past_the_bound(
     )
     assert caught.value.source == SOURCE
     assert sent_urls(route) == [f"{API}/publication/findAll?page=0"], "one request, then refused"
-
-
-def test_list_publication_details_refuses_an_acronym_the_agency_table_lacks(
-    respx_mock: respx.MockRouter,
-) -> None:
-    """ESMIS answers an unknown acronym with empty results (``publication_find_by_agency/
-    unknown.json``), so the packaged agency table's check comes first (conventions §5)."""
-    with pytest.raises(UnknownCode) as caught:
-        tasks.list_publication_details(agency_acronym="nass", page=0)
-    message = str(caught.value)
-    assert message.startswith("'nass' is not an agency_acronym in the packaged agency list")
-    assert NOTHING_SENT in message
-    assert "Did you mean NASS (National Agricultural Statistics Service)" in message
-    assert respx_mock.calls.call_count == 0
 
 
 def test_get_publication(replay_fixture: ReplayFixture) -> None:
