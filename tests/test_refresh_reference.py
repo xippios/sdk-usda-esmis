@@ -102,7 +102,7 @@ async def test_the_agency_fetch_builds_the_packaged_table(replay_fixture: Replay
     table = await script.agencies()
     packaged = PackagedList.load(PACKAGE, "agency")
     assert (table.param, table.endpoint) == ("agency", "esmis_api_agency_findAll")
-    assert table.records == packaged.records, "the records of 2026-10-27, as packaged"
+    assert table.records == packaged.records, "the recorded agencies, as packaged"
     assert table.note == packaged.note
     assert table.fetched.tzinfo is UTC
     assert sent_urls(route) == [f"{BASE_URL}/api/v1/agency/findAll"]
