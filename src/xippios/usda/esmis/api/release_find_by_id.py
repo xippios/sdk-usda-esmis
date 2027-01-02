@@ -3,10 +3,12 @@
 Operation ``esmis_api_release_findById`` of ``docs/upstream/openapi/esmis_public_api.yaml``,
 "Search for a single release's metadata by its ID.": the path parameter ``releaseId``, an
 ``integer`` in the document (its example: ``795266``), although ``Release.id`` arrives as
-a string of digits; the response ``ReleaseResults``, a pager and one result as recorded
-(``tests/fixtures/release_find_by_id/796099.json``, WASDE of 2026-10-09). An unknown id
-answers HTTP 404 ``{"message": ""}`` (``unknown.json``), which ``_client.classify`` raises
-as ``NotFoundError``.
+a string of digits; the response ``ReleaseResults``, a pager and a result for each of the
+release's agencies: one for the WASDE of 2026-10-09
+(``tests/fixtures/release_find_by_id/796099.json``), two for release 794730
+(``794730.json``; ``docs/upstream/OBSERVED.md``, "The lookup of a release answers a row for
+each of its agencies"). An unknown id answers HTTP 404 ``{"message": ""}``
+(``unknown.json``), which ``_client.classify`` raises as ``NotFoundError``.
 """
 
 from xippios.core import Answer
@@ -27,7 +29,7 @@ async def release_find_by_id(release_id: int) -> Answer[ReleaseResults]:
 
     Returns:
         The ``Answer``, when it was retrieved and, as its payload, the ``pager`` and the release,
-        one result.
+        one result for each of its agencies.
 
     Raises:
         NotFoundError: No release has this id (HTTP 404).

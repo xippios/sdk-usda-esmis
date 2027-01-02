@@ -33,8 +33,11 @@ catalog of its own. The answers recorded that day for an identifier with a ``/``
 with a space (``with_slash.json`` and ``with_space.json``) are the refusal and the two
 lookups. The answers recorded by a publication's number, 1659 on 2026-10-27 and 654, 1443 and
 2064 on 2026-12-03 (``publication_find_by_id`` and ``release_find_by_pub_id``), are what
-``get_publication`` and ``list_releases`` answer for a ``publication_id``. The download is
-checked by path, size and content type, never by what the file says (sdk-core ADR-0020).
+``get_publication`` and ``list_releases`` answer for a ``publication_id``. The lookup of
+release 794730, recorded on 2027-01-02 (``release_find_by_id/794730.json``), prints the
+release for two agencies, of which ``get_release`` answers the first and names the other. The
+download is checked by path, size and content type, never by what the file says (sdk-core
+ADR-0020).
 """
 
 import importlib
@@ -1891,11 +1894,46 @@ def test_get_release(replay_fixture: ReplayFixture) -> None:
     assert result.meta.request == {"release_id": 796099}
     assert result.meta.total is None
     assert result.meta.names == {"agency_acronym": WAOB}, "by the packaged agency list"
+    assert result.meta.notes == [], "ESMIS prints the release for one agency"
     assert result.data.files == [
         f"{BASE_URL}/sites/default/release-files/796099/wasde1026.{kind}"
         for kind in ("pdf", "txt", "xls", "xml")
     ], "each file's URL, in upstream order"
     assert sent_urls(route) == [f"{API}/release/findById/796099"]
+
+
+def test_get_release_names_the_other_agency_of_a_release_in_a_note(
+    replay_fixture: ReplayFixture,
+) -> None:
+    """ESMIS answers the lookup of release 794730 with a row for ``AMS`` and one for
+    ``AMS-DA``: the task answers the first as it stands, and the note names the other
+    (https://github.com/xippios/sdk-usda-esmis/issues/118)."""
+    route = replay_fixture("release_find_by_id", "794730")
+    first, second = recorded_releases("release_find_by_id", "794730")
+    assert rows_of([first, second]) == [("794730", "AMS"), ("794730", "AMS-DA")]
+    result = tasks.get_release(794730)
+    assert result.data == first
+    assert result.meta.notes == [
+        "ESMIS prints release 794730 once for each of its agencies: this answer is its row "
+        "for AMS, and it is listed for AMS-DA too."
+    ]
+    assert result.meta.names == {"agency_acronym": {"AMS": "Agricultural Marketing Service"}}, (
+        "the agency of the row answered (conventions §4)"
+    )
+    assert result.meta.total is None
+    assert sent_urls(route) == [f"{API}/release/findById/794730"]
+
+
+def test_get_release_names_every_other_agency_of_a_release(respx_mock: respx.MockRouter) -> None:
+    """NOT RECORDED: ``release_find_by_id/794730.json`` as recorded on 2027-01-02, a third row
+    added in memory under another agency and the pager's count with it, a form upstream was not
+    seen to send (conventions §10, kind 4): no recorded release has more than two agencies."""
+    body = recorded_body("release_find_by_id", "794730")
+    body["results"].append(body["results"][0] | {"agency_acronym": "AMS-LPS"})
+    body["pager"]["total_results"] = 3
+    respx_mock.get(f"{API}/release/findById/794730").respond(json=body)
+    (note,) = tasks.get_release(794730).meta.notes
+    assert note.endswith("its row for AMS, and it is listed for AMS-DA and AMS-LPS too.")
 
 
 def route_answer(task: str, params: dict[str, Any]) -> tuple[int, Any]:
@@ -2382,6 +2420,7 @@ RECORDED_RELEASES = [
     *(("release_find_all", case) for case in CATALOG),
     ("release_find_by_id", "796099"),
     ("release_find_by_id", "95621"),
+    ("release_find_by_id", "794730"),
     ("release_find_by_identifier", "wasde_page0"),
     ("release_find_by_identifier", "wasde_page1"),
     *(("release_find_by_identifier", case) for case in NOVEMBER),
