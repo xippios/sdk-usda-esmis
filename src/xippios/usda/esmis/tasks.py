@@ -77,7 +77,9 @@ What every task follows:
   its agencies, ``get_release`` returns the first, and ``meta.notes`` names the other agencies
   (``_listed_for``); ``download_release_file`` reads the same row and adds no note.
 - A refusal before the first request says that nothing was sent, and one after a request
-  says what was sent (conventions §5; sdk-core ADR-0045, amendment 2026-11-24).
+  says what was sent (conventions §5; sdk-core ADR-0045, amendment 2026-11-24). Where the call
+  looked an acronym up, the two refusals that ``get_agency`` and ``list_publication_details``
+  make after their own requests name ESMIS's own list of agencies too (``_look_up_agency``).
 - Release times: ``meta.vintage`` is the release id as printed (``"796099"``). The two
   tasks about one release (``get_release`` and ``download_release_file``) set
   ``meta.published_at`` to its ``release_datetime`` as
@@ -351,16 +353,18 @@ def _key(
     )
 
 
-def _one[T](records: Sequence[T], record: str, path: str) -> T:
+def _one[T](records: Sequence[T], record: str, path: str, looked_up: str = "") -> T:
     """The record of a lookup that names one; an empty answer is ``NotFoundError``.
 
     Args:
         records: What ESMIS answered.
         record: What was asked for, for the message, e.g. ``"release 796099"``.
         path: The path that was sent, for the message.
+        looked_up: What ``_look_up_agency`` returned, where the task looked an acronym up.
     """
     if not records:
-        raise NotFoundError(f"ESMIS has no {record}: GET {path} answered no result", source=SOURCE)
+        message = f"ESMIS has no {record}: GET {path} answered no result"
+        raise NotFoundError(f"{message}. {looked_up}" if looked_up else message, source=SOURCE)
     return records[0]
 
 
@@ -408,7 +412,9 @@ def _total(pager: Pager | tuple[()]) -> int | None:
     return pager.total_results if isinstance(pager, Pager) else None
 
 
-def _page[T](pager: Pager | tuple[()], items: list[T], number: int, sent: str) -> _Page[T]:
+def _page[T](
+    pager: Pager | tuple[()], items: list[T], number: int, sent: str, looked_up: str = ""
+) -> _Page[T]:
     """Page ``number`` as ``fetch_pages`` takes it, once its size is the walk's.
 
     The walk counts its offsets in pages of ``PAGE_SIZE``, so a pager that states another
@@ -418,15 +424,16 @@ def _page[T](pager: Pager | tuple[()], items: list[T], number: int, sent: str) -
     Raises:
         InvalidRequestError: The pager states another page size, a refusal from an answer
             that parses (conventions §5); it names the request that was sent, returns
-            nothing and names ``page``.
+            nothing and names ``page``, and ends with ``looked_up``, what
+            ``_look_up_agency`` returned, where the task looked an acronym up.
     """
     if isinstance(pager, Pager) and pager.items_per_page != PAGE_SIZE:
-        raise InvalidRequestError(
+        message = (
             f"ESMIS answered page {number} of {sent} in pages of {pager.items_per_page} "
             f"items, where the walk counts {PAGE_SIZE}: the walk would skip or repeat items, "
-            "so it returns nothing; pass page to read one page as upstream pages it.",
-            source=SOURCE,
+            "so it returns nothing; pass page to read one page as upstream pages it."
         )
+        raise InvalidRequestError(f"{message} {looked_up}" if looked_up else message, source=SOURCE)
     return items, _total(pager)
 
 
@@ -614,15 +621,21 @@ async def list_agencies_async() -> Result[list[Agency]]:
     return Result(data=answer.payload, meta=_meta(AGENCY_LIST, [answer.retrieved_at], {}))
 
 
-async def _look_up_agency(agency_acronym: str) -> None:
+async def _look_up_agency(agency_acronym: str) -> str:
     """Refuse an acronym that neither the packaged agency table nor ESMIS's own list holds.
 
     Core's ``look_up`` (conventions §5; sdk-core ADR-0074). An acronym of the table sends nothing.
     For another ``esmis_api_agency_findAll`` is read, one request, and kept a day for the
     process, and an acronym of that list goes on, named in ``meta.names`` by the task's
     ``names_codes``. A task awaits it after every check that sends nothing and before its own
-    requests. Core does not tell the task whether the list was read, so a refusal that the task
-    makes after its own requests names those alone.
+    requests. A refusal that the task makes after those (``_one``, ``_page``) ends with the
+    sentence returned. Core does not tell the task whether this call read the list or an earlier
+    one did, so the sentence says that the acronym was looked up and claims no request. Core's
+    refusal of a walk over ``WALK_PAGES`` counts the walk's own requests and has no such sentence.
+
+    Returns:
+        The sentence that names ESMIS's own list of agencies, or an empty text for an acronym of
+        the packaged table, so that the refusal keeps its words.
 
     Raises:
         InvalidRequestError: The acronym is no text, without a request.
@@ -634,6 +647,13 @@ async def _look_up_agency(agency_acronym: str) -> None:
         agency_acronym,
         api.agency_find_all,
         reason="ESMIS answers an acronym that it does not know with an empty list.",
+    )
+    # The table's own records: AGENCIES.name_of would name an acronym that was looked up too.
+    if any(record[AGENCIES.code] == agency_acronym for record in AGENCIES.packaged.records):
+        return ""
+    return (
+        f"The call looked up agency {agency_acronym!r} in ESMIS's own list of agencies "
+        f"({AGENCY_LIST}), which holds it."
     )
 
 
@@ -665,9 +685,10 @@ async def get_agency_async(
         agency = _one(answer.payload, f"agency {key}", f"/api/v1/agency/findById/{key}")
         meta = _meta(AGENCY_BY_ID, [answer.retrieved_at], {"agency_id": key})
         return Result(data=agency, meta=meta)
-    await _look_up_agency(key)
+    looked_up = await _look_up_agency(key)
     answer = await api.agency_find_by_acronym(key)
-    agency = _one(answer.payload, f"agency {key!r}", _path("agency/findByAcronym", key))
+    path = _path("agency/findByAcronym", key)
+    agency = _one(answer.payload, f"agency {key!r}", path, looked_up)
     meta = _meta(AGENCY, [answer.retrieved_at], {"agency_acronym": key})
     return Result(data=agency, meta=meta)
 
@@ -800,10 +821,11 @@ async def list_publication_details_async(
             ``esmis_api_agency_findAll``. ``None`` (the default) lists every publication.
         page: A 0-based page of 25, e.g. ``0``; ``None`` (the default) walks the pages.
     """
+    looked_up = ""
     if agency_acronym is None:
         endpoint, path = PUBLICATION_LIST, "/api/v1/publication/findAll"
     else:
-        await _look_up_agency(agency_acronym)
+        looked_up = await _look_up_agency(agency_acronym)
         endpoint, path = PUBLICATIONS_BY_AGENCY, _path("publication/findByAgency", agency_acronym)
     request = {"agency_acronym": agency_acronym, "page": page}
     if page is not None:
@@ -816,7 +838,8 @@ async def list_publication_details_async(
         number = offset // PAGE_SIZE
         answer = await _publications(agency_acronym, number)
         retrieved.append(answer.retrieved_at)
-        return _page(answer.payload.pager, answer.payload.results, number, f"GET {path}")
+        payload = answer.payload
+        return _page(payload.pager, payload.results, number, f"GET {path}", looked_up)
 
     publications, total = await fetch_pages(
         fetch,
