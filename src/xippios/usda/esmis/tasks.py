@@ -62,6 +62,9 @@ What every task follows:
   and refuses an older ``since`` before any request. A walk keeps a row that two pages list
   once: a publication is told by its ``id``, a release by its ``id`` and its
   ``agency_acronym`` (``_release_row``), since ESMIS prints it once for each agency.
+- A release's agencies: of the rows that ESMIS's lookup of a release answers, one for each of
+  its agencies, ``get_release`` returns the first, and ``meta.notes`` names the other agencies
+  (``_listed_for``); ``download_release_file`` reads the same row and adds no note.
 - A refusal before the first request says that nothing was sent, and one after a request
   says what was sent (conventions §5; sdk-core ADR-0045, amendment 2026-11-24).
 - Release times: ``meta.vintage`` is the release id as printed (``"796099"``). The two
@@ -497,6 +500,18 @@ def _no_release(publication_identifier: str) -> str:
     )
 
 
+def _listed_for(release: Release, others: Sequence[str]) -> str:
+    """The note of ``get_release`` on a release that ESMIS prints for ``others`` too.
+
+    The record answered states its own agency alone, so the note names the others by their
+    acronyms as ESMIS prints them (conventions §4; sdk-core ADR-0067, decision 1).
+    """
+    return (
+        f"ESMIS prints release {release.id} once for each of its agencies: this answer is its "
+        f"row for {release.agency_acronym}, and it is listed for {' and '.join(others)} too."
+    )
+
+
 def _path(prefix: str, value: str) -> str:
     """A catalog path with ``value`` quoted whole, as the wrappers send it, for a message."""
     return f"/api/v1/{prefix}/{quote(value, safe='')}"
@@ -551,12 +566,20 @@ def _select(release: Release, format: str | None, name: str | None) -> ReleaseFi
     return chosen
 
 
-async def _release(release_id: int) -> Answer[Release]:
-    """The release ``release_id`` with its time; an unknown id is raised by ``classify``."""
+async def _release(release_id: int) -> tuple[Answer[Release], list[str]]:
+    """The release ``release_id`` with its time, and the other agencies that ESMIS prints it for.
+
+    ESMIS answers a row for each of a release's agencies, the rows seen alike but for
+    ``agency_acronym`` (``docs/upstream/OBSERVED.md``, "The lookup of a release answers a row
+    for each of its agencies"): the first is the release, and of the others the acronym alone is
+    read. An unknown id is raised by ``classify``.
+    """
     answer = await api.release_find_by_id(release_id)
+    rows = answer.payload.results
     path = f"/api/v1/release/findById/{release_id}"
-    release = _one(answer.payload.results, f"release {release_id}", path)
-    return Answer(release, answer.retrieved_at)
+    release = _one(rows, f"release {release_id}", path)
+    others = [r.agency_acronym for r in rows if r.agency_acronym != release.agency_acronym]
+    return Answer(release, answer.retrieved_at), others
 
 
 async def _releases(publication: str | int, page: int) -> Answer[ReleaseResults]:
@@ -1045,12 +1068,12 @@ async def get_release_async(release_id: int | str) -> Result[Release]:
     the URL's last segment (``"wasde1026.txt"``), its format the extension, e.g. ``"pdf"``,
     ``"txt"``, ``"xls"``, ``"xml"``, ``"zip"``, ``"doc"`` or ``"asc"``, which
     ``Release.release_files()`` reads in Python; a release can keep an original and a revised
-    file of one format, either listed first (releases 95621 and 95622).
+    file of one format, either first (releases 95621 and 95622).
     The catalog states no size, and ``download_release_file`` fetches a file in Python alone.
-    ``meta.vintage`` is the release id, e.g. ``"796099"``. ``meta.published_at`` is the
-    release's ``release_datetime`` as printed with its ``+0000`` dropped, flagged
-    ``published_at_naive``: ESMIS's own calendar puts the release at noon Eastern while the
-    API prints ``+0000``, so the time is upstream's text, never converted.
+    Of a release that ESMIS prints for several agencies the first row is answered, and
+    ``meta.notes`` names the others. ``meta.vintage`` is the release id. ``meta.published_at``
+    is ``release_datetime`` as printed, its ``+0000`` dropped, never converted and flagged
+    ``published_at_naive``: ESMIS's own calendar puts the release at noon Eastern.
 
     Args:
         release_id: A release's ``id``, as a number or as its text, as ``list_releases`` and
@@ -1058,9 +1081,11 @@ async def get_release_async(release_id: int | str) -> Result[Release]:
             2026-10-09), ``95621`` (the WASDE of 2013-08-12).
     """
     number = _number("release_id", release_id)
-    found = await _release(number)
-    meta = _meta(RELEASE, [found.retrieved_at], {"release_id": number}, release=found.payload)
-    return Result(data=found.payload, meta=meta)
+    found, others = await _release(number)
+    release, request = found.payload, {"release_id": number}
+    notes = [_listed_for(release, others)] if others else []
+    meta = _meta(RELEASE, [found.retrieved_at], request, release=release, notes=notes)
+    return Result(data=release, meta=meta)
 
 
 async def download_release_file_async(
@@ -1123,7 +1148,7 @@ async def download_release_file_async(
             "Release.release_files() reads their names and formats.",
             source=SOURCE,
         )
-    found = await _release(number)
+    found, _ = await _release(number)
     release = found.payload
     chosen = _select(release, format, name)
     downloaded = await client.download(chosen.url, target)

@@ -79,7 +79,8 @@ order, to the first page whose newest release is dated before it.
 publication since a date, latest catalogued first. Both release lists answer a release once
 for each agency that ESMIS prints it for, in a walk as on a page:
 `list_releases(publication_id=1443)` holds release 794730 for `AMS-DA` and for `AMS`, two
-rows with one `id`. A walk of pages sends at most 24
+rows with one `id`. `get_release(794730)` answers one record, the first row of ESMIS's lookup,
+and `meta.notes` names the other agency. A walk of pages sends at most 24
 requests, in Python and over MCP alike, and one that needs more is refused and returns
 nothing, naming `page`: after its first request where upstream's count shows it, as for
 `list_releases("wasde")` without `since`, WASDE's releases filling 29 pages, and
@@ -186,7 +187,7 @@ exactly tasks.__all__, and tasks_write.__all__ where the package has write tasks
 | `esmis_api_publication_findByIdentifier`, or `esmis_api_publication_findById` for `publication_id` | `get_publication(publication_identifier=None, *, publication_id=None)`, one of the two | `usda_esmis_get_publication` | alpha |
 | `esmis_api_release_findByIdentifier`, or `esmis_api_release_findByPubId` for `publication_id`, pages walked from 0 down to `since` (to the first page whose newest release is dated before it), at most 24, unless `page` is given | `list_releases(publication_identifier=None, *, publication_id=None, since=None, until=None, page=None)`, one of the first two | `usda_esmis_list_releases` | alpha |
 | `esmis_api_release_findAll`, every publication's releases, pages walked from 0 down to `since` (to the first page whose newest release is dated more than 14 days before it), at most 24, unless `page` is given | `list_recent_releases(*, since=None, until=None, page=None)`, refused past 24 pages, so without `since`, and for a walk from a `since` before 2025-09-12 | `usda_esmis_list_recent_releases` | alpha |
-| `esmis_api_release_findById` | `get_release(release_id)`, each file's URL in its answer, `Release.release_files()` their names and formats | `usda_esmis_get_release` | alpha |
+| `esmis_api_release_findById` | `get_release(release_id)`, each file's URL in its answer, `Release.release_files()` their names and formats, `meta.notes` the other agencies of a release of several | `usda_esmis_get_release` | alpha |
 | `esmis_api_release_findById`, then the file | `download_release_file(release_id, *, dest, format=None, name=None)`, a bulk task: `dest` required, the file chosen by `format`, `name` or both | none, Python only | alpha |
 
 ## Upstream terms and attribution
