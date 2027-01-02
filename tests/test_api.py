@@ -581,8 +581,8 @@ def test_classify_keys_the_slash_refusal_on_both_sides() -> None:
         request=plain,
     )
     assert type(classify(html_404)) is NotFoundError
-    # NOT RECORDED: the recorded HTML 404 of with_slash.json for another path with %2F, which
-    # ESMIS's web server answers alike for every encoded slash (conventions §10, kind 3).
+    # NOT RECORDED: the recorded HTML 404 of with_slash.json given the agency lookup's address
+    # in memory, where ESMIS was not seen to answer so (conventions §10, kind 4).
     refused_acronym = httpx.Response(
         404,
         headers={"content-type": "text/html; charset=iso-8859-1"},
