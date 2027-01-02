@@ -388,6 +388,12 @@ NEWER, NEWER_TITLE = "AMS-NEW", "Program added since"
 """The agency that ``newer_agency`` adds to ESMIS's list, which the packaged table lacks."""
 NEWER_LOOKUP = f"{API}/agency/findByAcronym/{NEWER}"
 NEWER_PUBLICATIONS = f"{API}/publication/findByAgency/{NEWER}"
+LOOKED_UP = (
+    f"The call looked up agency {NEWER!r} in ESMIS's own list of agencies "
+    "(esmis_api_agency_findAll), which holds it."
+)
+"""The last sentence of a refusal that a task makes after its own requests, once the call looked
+``NEWER`` up. It claims no request for the list, which an earlier call may have read."""
 
 BY_ACRONYM: dict[str, Callable[[str], Result[Any]]] = {
     "get_agency": lambda acronym: tasks.get_agency(acronym),
@@ -451,6 +457,32 @@ def test_get_agency_admits_an_agency_that_esmis_added(
     assert result.meta.request == {"agency_acronym": NEWER}
     assert result.meta.names == {"agency_acronym": {NEWER: NEWER_TITLE}}
     assert result.meta.notes == []
+
+
+def test_get_agency_whose_newer_acronym_the_lookup_lacks_names_esmis_s_list(
+    newer_agency: respx.Route, respx_mock: respx.MockRouter
+) -> None:
+    """ESMIS's list holds the acronym and its lookup answers nothing: the refusal names both
+    (conventions §5; https://github.com/xippios/sdk-usda-esmis/issues/143), in the same words
+    where the list was kept from an earlier call, as on the second call, which sends nothing.
+    ``test_get_agency_whose_acronym_esmis_dropped_is_not_found`` holds the words for a packaged
+    acronym.
+
+    NOT RECORDED at this acronym: ``agency_find_by_acronym/unknown.json``, the empty list that
+    ESMIS answers an acronym its lookup does not know with, served for the newer one
+    (conventions §10, kind 3).
+    """
+    unknown = recorded_body("agency_find_by_acronym", "unknown")
+    respx_mock.get(NEWER_LOOKUP).respond(json=unknown)
+    for _ in range(2):
+        with pytest.raises(NotFoundError) as caught:
+            tasks.get_agency(NEWER)
+        assert str(caught.value) == (
+            f"ESMIS has no agency {NEWER!r}: GET /api/v1/agency/findByAcronym/{NEWER} answered no "
+            f"result. {LOOKED_UP}"
+        )
+        assert caught.value.source == SOURCE
+        assert urls_sent(respx_mock) == [AGENCY_LIST, NEWER_LOOKUP]
 
 
 @pytest.mark.parametrize("call", ["list_publication_details", "list_publication_details-page"])
@@ -1086,6 +1118,51 @@ def test_list_publication_details_without_page_is_refused_past_the_bound(
     )
     assert caught.value.source == SOURCE
     assert sent_urls(route) == [f"{API}/publication/findAll?page=0"], "one request, then refused"
+
+
+@pytest.mark.parametrize(
+    ("acronym", "operation", "case", "look_up"),
+    [
+        (None, "findAll", ("publication_find_all", "page0"), ""),
+        ("WAOB", "findByAgency/WAOB", ("publication_find_by_agency", "waob_page0"), ""),
+        (
+            NEWER,
+            f"findByAgency/{NEWER}",
+            ("publication_find_by_agency", "waob_page0"),
+            f" {LOOKED_UP}",
+        ),
+    ],
+    ids=["every-agency", "packaged", "looked-up"],
+)
+def test_list_publication_details_refuses_a_page_of_another_size(
+    newer_agency: respx.Route,
+    respx_mock: respx.MockRouter,
+    acronym: str | None,
+    operation: str,
+    case: tuple[str, str],
+    look_up: str,
+) -> None:
+    """The refusal names ESMIS's own list of agencies where the call looked the acronym up, and
+    keeps its words for a packaged one and for the walk over every agency (conventions §5;
+    https://github.com/xippios/sdk-usda-esmis/issues/143).
+
+    NOT RECORDED: page 0 of every publication and of WAOB's as recorded on 2026-10-27, the
+    pager's ``items_per_page`` changed in memory from 25 to 50, a form upstream was not seen to
+    send, and WAOB's served for the newer acronym too (conventions §10, kind 4).
+    """
+    body = recorded_body(*case)
+    body["pager"]["items_per_page"] = 50
+    respx_mock.get(f"{API}/publication/{operation}").respond(json=body)
+    with pytest.raises(InvalidRequestError) as caught:
+        tasks.list_publication_details(agency_acronym=acronym)
+    assert str(caught.value) == (
+        f"ESMIS answered page 0 of GET /api/v1/publication/{operation} in pages of 50 items, "
+        "where the walk counts 25: the walk would skip or repeat items, so it returns nothing; "
+        f"pass page to read one page as upstream pages it.{look_up}"
+    )
+    assert caught.value.source == SOURCE
+    assert len(sent_urls(newer_agency)) == (1 if look_up else 0)
+    assert urls_sent(respx_mock)[-1] == f"{API}/publication/{operation}?page=0"
 
 
 def test_get_publication(replay_fixture: ReplayFixture) -> None:
